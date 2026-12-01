@@ -1,0 +1,93 @@
+extends: common
+templates:
+  multi_server: &multi_server "games.servers[1] exists"
+  single_server: &single_server "games.servers[1] missing"
+  md5: &md5
+    "^(?!$)(?!md5:)": "md5:"
+  file: &file
+    file_url:
+      join: "{build.cdn}{name}"
+    file_hash:
+      from: "md5"
+      replace: *md5
+    compressed_size: "size"
+    decompressed_size: "unpacked_size | size"
+game_manifest:
+  display_name:
+    from: "games.title"
+    replace:
+      "[:：]": ""
+      " {2,}": " "
+  description: "games.blurb | @static.description"
+  asset_info:
+    game_icon_url: "games.icon"
+    game_hero_url: "@static.assets.game_hero_url"
+  paths:
+    main_executable:
+      when: *single_server
+      from: "games.exe"
+      extract:
+        regex: "^(.*?)(?:\\.exe)?$"
+        as: "$1.exe"
+    variants:
+      when: *multi_server
+      each: "@servers"
+      key: "@server.code"
+      paths:
+        main_executable:
+          join: "{@server.code}.exe"
+  scenario_config:
+    when: "build.scenarios exists"
+    items:
+      - name: { const: "Full" }
+        id: { const: "full" }
+        default: "build.full_default"
+      - name: { const: "Lite" }
+        id: { const: "lite" }
+        launch_arguments: { const: "-lite" }
+        default:
+          from: "build.full_default"
+          map:
+            "true": false
+            "false": true
+  latest_version: "branches.main.tag"
+  version_list:
+    when: "branches.main.tag exists"
+    items:
+      - version: "branches.main.tag"
+        build_sequence: "build.sequence"
+        game_package:
+          full:
+            when: *single_server
+            each: "build.files[kind=game, name!~=.sig]"
+            <<: *file
+            scenarios: "build.scenarios[*]"
+          diff:
+            when: *single_server
+            each: "build.patches[*]"
+            expand: "files[*]"
+            filter: "size != 0"
+            <<: *file
+            from_version: "@parent.from"
+          variants:
+            when: *multi_server
+            each: "@servers"
+            key: "@server.code"
+            game_package:
+              full:
+                each: "build.files[kind=game]"
+                <<: *file
+        audio_package:
+          when:
+            - "@static.features.audio_package_picker == true"
+            - *single_server
+          each: "build.voices[*]"
+          filter: "@key matches '^[a-z]{2}-[a-z]{2}$'"
+          language: "@key"
+          package:
+            full:
+              items:
+                - file_url:
+                    join: "{build.cdn}{file}"
+                  compressed_size: "size"
+                  decompressed_size: "size"

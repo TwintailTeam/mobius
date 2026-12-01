@@ -1,4 +1,4 @@
-package app.twintaillauncher.mobius.gen;
+package app.twintaillauncher.mobius.manifest;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;

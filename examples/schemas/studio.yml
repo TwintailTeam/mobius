@@ -1,0 +1,27 @@
+extends: common
+game_manifest:
+  display_name: "@static.display_name"
+  description: "@static.description"
+  asset_info: "@static.assets"
+  paths: "@static.paths"
+  latest_version: "latest.version"
+  version_list:
+    when: "latest.version exists"
+    items:
+      - version: "latest.version"
+        game_package:
+          full:
+            items:
+              - file_url: "latest.archive.url"
+                file_hash: "latest.archive.md5"
+                compressed_size: "latest.archive.size"
+                decompressed_size:
+                  sum: "latest.archive.parts[*].size"
+          diff:
+            each: "patch[*]"
+            file_url: "@this.patch.url"
+            file_hash: "@this.patch.md5"
+            compressed_size: "@this.patch.size"
+            decompressed_size: "@this.patch.size"
+            from_version: "from"
+            archive_password: "@this.patch.password"

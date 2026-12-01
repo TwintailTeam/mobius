@@ -1,0 +1,35 @@
+version: 2
+game_manifest:
+  id: "@entry.biz"
+  status:
+    from: "@entry.status"
+    map:
+      available: GAME_STATUS_AVAILABLE
+      reservation: GAME_STATUS_RESERVED
+      eos: GAME_STATUS_EOS
+    else: GAME_STATUS_UNKNOWN
+  developer_info: "@static.developer"
+  download_info: "@static.download"
+  special_launch_arguments: "@static.special_launch_arguments"
+  special_environment_variables: "@static.special_environment_variables"
+  graphics_api_config: "@static.graphics_api"
+  runner_recommend_info: "@static.runner_recommends"
+  xxmi_config: "@static.xxmi"
+  feature_flags: "@static.features"
+  winetricks_verbs: "@static.winetricks_verbs"
+  suspend_start_info: "@static.suspend_start"
+  steam_info: "@static.steam"
+  proton_compat_verbs: "@static.proton_compat_verbs"
+  keqing_unlock_options: "@static.keqing_unlock_options"
+  umu_info: "@static.umu"
+  discord_info: "@static.discord"
+  account_type: "@static.account_type"
+  pre_install_steps: "@static.pre_install_steps"
+  post_install_steps: "@static.post_install_steps"
+  pre_update_steps: "@static.pre_update_steps"
+  post_update_steps: "@static.post_update_steps"
+  pre_repair_steps: "@static.pre_repair_steps"
+  post_repair_steps: "@static.post_repair_steps"
+  pre_preload_steps: "@static.pre_preload_steps"
+  post_preload_steps: "@static.post_preload_steps"
+  runner_change_steps: "@static.runner_change_steps"

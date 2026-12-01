@@ -1,0 +1,70 @@
+vars:
+  api: "https://api.hub.example/v1"
+  channel: "stable"
+http:
+  user_agent: "HubLauncher/3.2"
+  headers:
+    X-Client: "hub-launcher"
+regions:
+  global:
+    name: Global
+    vars:
+      lang: "en-us"
+  cn:
+    name: China
+    enabled: false
+    vars:
+      api: "https://api.hub.example.cn/v1"
+      lang: "zh-cn"
+catalog:
+  mode: dynamic
+  from: games
+  biz: "code"
+  status:
+    from: "state"
+    map:
+      LIVE: available
+      SOON: reservation
+      CLOSED: eos
+    else: unknown
+  servers:
+    each: "servers[*]"
+    id: "id"
+    code: "package"
+    name: "title"
+    description: "subtitle"
+    registry_key: "registry"
+  entries:
+    oldgame:
+      enabled: false
+    starfall:
+      vars:
+        channel: "beta"
+sources:
+  games:
+    url: "${api}/games?lang=${lang}"
+    expect: "status == 'ok'"
+    root: "data.games[*]"
+    key: "id"
+  branches:
+    url: "${api}/branches"
+    expect: "status == 'ok'"
+    root: "data[*]"
+    key: "game_id"
+  build:
+    url: "${api}/build"
+    method: POST
+    headers:
+      X-Channel: "${channel}"
+    body:
+      package: "${package}"
+      tag: "${tag}"
+      server: "${server}"
+    expect: "status == 'ok' and data exists"
+    root: "data"
+    when: "branches.main.tag exists"
+    params:
+      package: "branches.main.package"
+      tag: "branches.main.tag"
+      server: "@server.id"
+    concurrency: 4

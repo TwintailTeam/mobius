@@ -1,27 +1,29 @@
 # mobius
 
-Manifest generator for [TwintailLauncher](https://github.com/TwintailTeam/TwintailLauncher). It calls a game
-launcher's own API, takes out what the launcher needs to install and patch the game, and
-writes it as a zstd compressed protobuf manifest (`.ttm`) plus the `repository.json` index
-the launcher reads.
+Manifest generator for [TwintailLauncher](https://github.com/TwintailTeam/TwintailLauncher).
+Reads game launcher APIs and writes zstd compressed protobuf manifests (`.ttm`) and a `repository.json` index.
 
-Which endpoints a provider calls, and which API field ends up in which proto field, are
-declared in YAML. Adding a game or a whole new vendor is config work. You don't touch the
-Java for it.
+<!-- TOC -->
+* [mobius](#mobius)
+    * [Build](#build)
+    * [Usage](#usage)
+    * [Configs](#configs)
+    * [Credits](#credits)
+    * [Contributing](#contributing)
+<!-- TOC -->
 
 ## Build
 
-Needs JDK 26.
+Requires: `JDK 26`.
 
 ```
 ./gradlew jar
 ```
 
-You get `mobius.jar`, `mobius.desc` and a copy of `configs/` in `build/libs/`, which is
-everything a run needs. Don't run `gradlew clean` if you keep manifests in there. It takes
-the whole directory with it.
+Output in `build/libs/`: `mobius.jar`, `mobius.desc`, `configs/`.
+`gradlew clean` deletes `build/libs/`.
 
-## Run
+## Usage
 
 ```
 java -jar build/libs/mobius.jar help
@@ -31,29 +33,33 @@ java -jar build/libs/mobius.jar encode hk4e_global --out manifests
 java -jar build/libs/mobius.jar decode --out manifests --json-out dump
 ```
 
-Name one or more biz (`hk4e_global`, `nap_cn`, ...) to work on just those, or name none for
-everything the providers serve. `encode` adds to the manifest that is already there, so
-version history built by `port` survives a re-encode.
-
-`--configs <dir>` points mobius at your own config tree instead of the `configs/` next to
-the jar. `--save-responses <dir>` keeps every API response of a run and `--offline <dir>`
-replays them, so you can work on a schema without hammering someone's API.
+- Biz arguments limit a run to those games. No arguments: everything.
+- `encode` appends to the manifest already on disk.
+- `--configs <dir>`: config tree to use. Default: `configs/` next to the jar.
+- `--save-responses <dir>`: save every API response.
+- `--offline <dir>`: replay saved responses.
 
 ## Configs
 
 ```
 configs/
-  mobius.yml          which providers to load, which repositories to write, http settings
-  providers/          one per vendor API: endpoints, auth, signing, the game catalog
-  schema/             how a provider's responses map onto proto fields
-  static_configs/     per game data no API serves: features, steps, art, runner hints
+  mobius.yml          providers, http, repositories
+  providers/          regions, catalog, sources
+  schemas/            API data to proto fields
+  static_configs/     per game data not served by an API
 ```
 
-The tree in this repo is gitignored, because ours holds vendor endpoints and signing
-material. Bring your own. Put it next to the jar, pass `--configs`, or drop it in
-`src/main/resources/configs/` to run from the IDE.
+Reference: [SCHEMA.md](SCHEMA.md).
+Examples: `examples/`, run with `--configs examples --offline examples/responses`.
 
-The protos in `proto/` are the contract with the launcher. Field numbers are the wire
-format, so add fields and never renumber them.
+`src/main/resources/configs/` is gitignored. Use `--configs`, put a tree next to the jar, or put it in `src/main/resources/configs/` for IDE runs.
 
-Schema reference and a walkthrough for adding a game live in the upcoming wiki.
+## Credits
+
+- [shadowmaster435](https://github.com/shadowmaster435) for [Parsinator](https://github.com/shadowmaster435/Parsinator) a text parser library parsing our `YAML` special syntax
+- [Google protobuf Team](https://protobuf.dev) for [Protobuf](https://protobuf.dev) compiler and proto schema language which is core of `.ttm` files
+- [Luben](https://github.com/luben) for [zstd-jni](https://github.com/luben/zstd-jni) a java bindings for zstd responsible for compressing `.ttm` files
+
+## Contributing
+
+Feel free to open issues and pull requests for fixes and related issues, no promises they will be addressed in timely manner however!

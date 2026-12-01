@@ -1,6 +1,7 @@
 plugins {
     id("java")
     id("application")
+    kotlin("jvm") version "2.4.20"
     id("com.google.protobuf") version "0.9.6"
 }
 
@@ -13,6 +14,9 @@ version = "1.0.0-SNAPSHOT"
 
 repositories {
     mavenCentral()
+    flatDir {
+        dirs("libs")
+    }
 }
 
 java {
@@ -25,11 +29,9 @@ dependencies {
     implementation("com.google.protobuf:protobuf-java:4.34.2")
     implementation("com.google.code.gson:gson:2.14.0")
     implementation("org.yaml:snakeyaml:2.4")
-    implementation("com.github.luben:zstd-jni:1.5.7-3")
-
-    testImplementation(platform("org.junit:junit-bom:6.0.0"))
-    testImplementation("org.junit.jupiter:junit-jupiter")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    implementation("com.github.luben:zstd-jni:1.5.7-14")
+    implementation(files("libs/parsinator-jvm-1.0.jar"))
+    implementation("net.shadowmaster435:parsinator-metadata:1.0")
 }
 
 sourceSets {
@@ -74,8 +76,7 @@ tasks.register<Copy>("stageConfigs") {
     from(layout.projectDirectory.dir("src/main/resources/configs"))
     into(layout.buildDirectory.dir("libs/configs"))
 }
-// mobius.desc beside the jar overrides the bundled copy, so a deployed build
-// can take a new provider's protos without mobius itself being rebuilt
+
 tasks.register<Copy>("stageDescriptor") {
     dependsOn("generateProto")
     from(layout.buildDirectory.file("descriptors/mobius.desc"))
@@ -87,7 +88,3 @@ tasks.jar { finalizedBy("stageConfigs", "stageDescriptor") }
 tasks.named("startScripts") { mustRunAfter("stageConfigs", "stageDescriptor") }
 tasks.named("distTar") { mustRunAfter("stageConfigs", "stageDescriptor") }
 tasks.named("distZip") { mustRunAfter("stageConfigs", "stageDescriptor") }
-
-tasks.test {
-    useJUnitPlatform()
-}

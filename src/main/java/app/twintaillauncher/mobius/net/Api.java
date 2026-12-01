@@ -1,8 +1,8 @@
 package app.twintaillauncher.mobius.net;
 
 import app.twintaillauncher.mobius.config.Yml;
-import app.twintaillauncher.mobius.extract.Selector;
-import app.twintaillauncher.mobius.extract.When;
+import app.twintaillauncher.mobius.lang.Eval;
+import app.twintaillauncher.mobius.lang.Vars;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -65,10 +65,6 @@ public final class Api {
         return merged;
     }
 
-    public JsonObject fetch(String name, Map<String, Object> endpoint, Map<String, String> vars) {
-        return fetch(name, name, endpoint, vars, Map.of());
-    }
-
     public JsonElement fetchElement(String cacheKey, String name, Map<String, Object> endpoint, Map<String, String> vars, Map<String, String> params) {
         JsonElement cached = elements.get(cacheKey);
         if (cached != null) return cached;
@@ -112,15 +108,30 @@ public final class Api {
         }
     }
 
+    public static void check(String name, Map<String, Object> endpoint, Map<String, String> vars) {
+        try {
+            Vars.expand(Yml.required(endpoint, "url", "source " + name), vars);
+            Vars.deep(endpoint.get("body"), vars);
+            Vars.deep(endpoint.get("headers"), vars);
+        } catch (app.twintaillauncher.mobius.config.Config.ConfigException e) {
+            throw new app.twintaillauncher.mobius.config.Config.ConfigException(Yml.where(endpoint) + ": source " + name + ": " + e.getMessage(), e);
+        }
+    }
+
     private String requestText(String name, Map<String, Object> endpoint, Map<String, String> vars) {
-        String url = substitute(Yml.required(endpoint, "url", "endpoint " + name), vars);
+        String url = Vars.expand(Yml.required(endpoint, "url", "source " + name), vars);
         String method = Yml.string(endpoint, "method", "GET").toUpperCase();
-        String body = substitute(Yml.string(endpoint, "body", ""), vars);
+        Object rawBody = endpoint.get("body");
+        String body = switch (rawBody) {
+            case null -> "";
+            case String text -> Vars.expand(text, vars);
+            default -> new com.google.gson.Gson().toJson(Eval.json(Vars.deep(rawBody, vars)));
+        };
 
         HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(url));
         Map<String, String> merged = new LinkedHashMap<>(headers);
         for (Map.Entry<String, Object> e : Yml.map(endpoint, "headers").entrySet()) {
-            merged.put(e.getKey(), substitute(String.valueOf(e.getValue()), vars));
+            merged.put(e.getKey(), Vars.expand(String.valueOf(e.getValue()), vars));
         }
         if (!body.isEmpty()) merged.putIfAbsent("Content-Type", Yml.string(endpoint, "content_type", "application/json"));
         Signer.apply(Yml.map(endpoint, "auth").isEmpty() ? auth : Yml.map(endpoint, "auth"), vars, body, merged);
@@ -193,22 +204,11 @@ public final class Api {
     }
 
     private static void checkOk(String name, Map<String, Object> endpoint, JsonObject body) {
-        Map<String, Object> when = Yml.map(endpoint, "when");
-        if (when.isEmpty() || When.test(when, body)) return;
-        String from = String.valueOf(when.get("from"));
-        String got = When.text(Selector.parse(from).first(body));
+        String expect = Yml.string(endpoint, "expect", "");
+        if (expect.isBlank() || Eval.test(expect, new Eval.Element(body))) return;
         JsonElement message = body.get("message");
-        throw new ApiException(name + ": " + from + "=" + got + " (expected " + when.get("equals") + ")" + (message == null || message.isJsonNull() ? "" : ", message: " + message.getAsString()));
-    }
-
-    public static String substitute(String template, Map<String, String> vars) {
-        String out = template;
-        for (int pass = 0; pass < 3 && out.indexOf('{') >= 0; pass++) {
-            for (Map.Entry<String, String> e : vars.entrySet()) {
-                out = out.replace("{" + e.getKey() + "}", e.getValue());
-            }
-        }
-        return out;
+        String said = message == null || message.isJsonNull() ? "" : ", message: " + (message.isJsonPrimitive() ? message.getAsString() : message.toString());
+        throw new ApiException(name + ": response fails expect \"" + expect + "\"" + said);
     }
 
     public void dumpTo(Path dir) {

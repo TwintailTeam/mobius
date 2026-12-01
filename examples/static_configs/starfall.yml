@@ -1,0 +1,71 @@
+description: "Shown when the launcher API sends no blurb of its own."
+assets:
+  game_hero_url: "https://images.example/starfall-hero.png"
+developer:
+  developer_name: "Example Studio"
+  publisher_name: "Example Publishing"
+  developer_website_url: "https://studio.example"
+download:
+  download_mode: GAME_DOWNLOAD_MODE_ARCHIVE
+  patch_mode: GAME_DOWNLOAD_MODE_ARCHIVE
+  repair_mode: GAME_DOWNLOAD_MODE_RAW
+  preload_mode: GAME_DOWNLOAD_MODE_ARCHIVE
+special_environment_variables:
+  - "WINE_DISABLE_DISCONNECT=1"
+graphics_api:
+  - display_name: "DirectX 11"
+    engine_argument: "-dx11"
+  - display_name: "Vulkan"
+    engine_argument: "-vulkan"
+runner_recommends:
+  - runner_id: "proton_example"
+    recommended_versions: ["11.2-proton-example"]
+    target_os: OS_LINUX
+    target_arch: ARCH_X86_64
+xxmi:
+  mi_name: "exmi"
+  loader_type: GAME_XXMI_LOAD_HOOK
+features:
+  xxmi: true
+  graphics_api: true
+  runner_recommendations: true
+  audio_package_picker: true
+  enable_post_install_steps: true
+  enable_post_repair_steps: true
+  enable_preload: true
+  enable_repair: true
+  enable_patch: true
+steam:
+  appid_txt_path: "steam_appid.txt"
+discord:
+  detectable_client_id: "100000000000000001"
+  link_scopes: ["identify", "activities.write"]
+post_install_steps:
+  - &write_config
+    os_policy: [OS_WINDOWS, OS_LINUX]
+    arch_policy: [ARCH_X86_64, ARCH_AARCH64]
+    write_file:
+      file_path: "%game%/config.ini"
+      content: |
+        [General]
+        channel=${channel}
+        region=${region}
+        biz=${biz}
+  - os_policy: [OS_LINUX]
+    arch_policy: [ARCH_X86_64]
+    registry_add:
+      hive: GAME_REGISTRY_HIVE_CURRENT_USER
+      key_path: "Software\\Example\\Starfall"
+      value_name: "Language"
+      value_type: GAME_REGISTRY_VALUE_STRING
+      value_data: "en"
+post_repair_steps:
+  - *write_config
+regions:
+  global:
+    developer:
+      game_community_url: "https://community.example/starfall"
+  cn:
+    developer:
+      publisher_name: "Example Publishing China"
+      game_community_url: "https://community.example.cn/starfall"

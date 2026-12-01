@@ -1,0 +1,50 @@
+providers:
+  - hub
+  - studio
+  - runners
+http:
+  connect_timeout_ms: 10000
+  request_timeout_ms: 60000
+  retries: 5
+  retry_delay_ms: 750
+  user_agent: "mobius-example/1.0"
+  headers:
+    Accept: "application/json"
+repositories:
+  games:
+    message: TwintailManifest
+    append:
+      field: game_manifest.version_list
+      key: version
+      max: 20
+    output:
+      version: 2
+      name: "Example Games"
+      description: "Games built from the mobius examples"
+      authors: ["You"]
+      manifests: "@manifests"
+      entries: "@entries"
+    group_by: game_key
+    group:
+      key: "@key"
+      name: "@name"
+      regions: "@members"
+    entry:
+      display_name: "@region_name"
+      id: "@id"
+      servers: "@servers"
+  runners:
+    message: TwintailManifest
+    append:
+      field: runner_manifest.version_list
+      key: name
+    output:
+      version: 2
+      name: "Example Runners"
+      description: "Runners built from the mobius examples"
+      authors: ["You"]
+      manifests: "@manifests"
+      entries: "@entries"
+    entry:
+      display_name: "@name"
+      id: "@id"

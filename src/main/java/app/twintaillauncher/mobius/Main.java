@@ -2,12 +2,12 @@ package app.twintaillauncher.mobius;
 
 import app.twintaillauncher.mobius.config.Config;
 import app.twintaillauncher.mobius.config.Yml;
-import app.twintaillauncher.mobius.gen.Encoder;
-import app.twintaillauncher.mobius.gen.Generator;
+import app.twintaillauncher.mobius.manifest.Encoder;
+import app.twintaillauncher.mobius.manifest.Generator;
 import app.twintaillauncher.mobius.tools.Hashes;
 import app.twintaillauncher.mobius.tools.Port;
 import app.twintaillauncher.mobius.tools.Restore;
-import app.twintaillauncher.mobius.gen.Provider;
+import app.twintaillauncher.mobius.net.Provider;
 import app.twintaillauncher.mobius.net.Api;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
@@ -105,7 +105,7 @@ public final class Main {
                   help                  this
 
                 selection:
-                  --provider <id>       just this provider, by id or id/instance
+                  --provider <id>       just this provider, by name or name/region
                   --repository <id>     just the entries that write to this repository, and drop
                                         providers with nothing in it before they hit the api
 
@@ -170,11 +170,11 @@ public final class Main {
         Loadout all = load(flags);
         for (Loaded loaded : all.loaded()) {
             System.out.println("provider: " + loaded.provider().id());
-            for (Provider.Game game : loaded.provider().games()) {
-                System.out.printf("  %-14s %-12s %-22s regions=%d%n", game.biz(), game.status(), game.primaryId(), game.regions().size());
-                for (Provider.Region region : game.regions()) {
-                    if (game.regions().size() == 1 && region.code().isEmpty()) continue;
-                    System.out.printf("      %-20s %-22s %s%n", region.code(), region.id(), region.description());
+            for (Provider.Entry game : loaded.provider().entries()) {
+                System.out.printf("  %-14s %-12s %-22s servers=%d%n", game.biz(), game.status(), game.primaryId(), game.servers().size());
+                for (Provider.Server server : game.servers()) {
+                    if (game.servers().size() == 1 && server.code().isEmpty()) continue;
+                    System.out.printf("      %-20s %-22s %s%n", server.code(), server.id(), server.description());
                 }
             }
         }
@@ -186,10 +186,10 @@ public final class Main {
         Loadout all = load(flags);
         try {
             for (Loaded loaded : all.loaded()) {
-                for (Provider.Game game : loaded.provider().games()) {
+                for (Provider.Entry game : loaded.provider().entries()) {
                     if (!bizFilter.isEmpty() && !bizFilter.contains(game.biz())) continue;
-                    JsonElement extracted = new Generator(loaded.provider(), loaded.gameConfigs().get(loaded.provider().gameKey(game))).render(game);
-                    System.out.println(gson.toJson(extracted));
+                    com.google.protobuf.DynamicMessage message = render(loaded.provider(), game);
+                    System.out.println(gson.toJson(toJson(message)));
                 }
             }
         } finally {
@@ -204,8 +204,22 @@ public final class Main {
         for (Loaded entry : all.loaded()) {
             Provider provider = entry.provider();
             Path path = Path.of(save);
-            provider.api().dumpTo(provider.instanceId().isEmpty() ? path : path.resolve(provider.instanceId()));
+            provider.api().dumpTo(path.resolve(provider.regionId()));
         }
+    }
+
+    public static Descriptors.Descriptor descriptor(String repository) {
+        return Encoder.descriptorFor(Yml.string(Config.load().repository(repository), "message", "TwintailManifest"));
+    }
+
+    public static com.google.protobuf.DynamicMessage render(Provider provider, Provider.Entry game) {
+        return new Generator(provider).render(descriptor(game.repository()), game);
+    }
+
+    public static com.google.protobuf.DynamicMessage appendPrevious(com.google.protobuf.DynamicMessage message, Provider.Entry game, Path file, Map<String, String> flags) throws IOException {
+        if (flags.containsKey("fresh") || !Files.exists(file)) return message;
+        Map<String, Object> rule = Yml.map(Config.load().repository(game.repository()), "append");
+        return Encoder.append(message, Encoder.decode(message.getDescriptorForType(), Files.readAllBytes(file)), rule);
     }
 
     private static int encode(List<String> bizFilter, Map<String, String> flags) throws IOException {
@@ -221,55 +235,37 @@ public final class Main {
         Loadout all = load(flags);
         List<String> failed = new ArrayList<>(all.failed());
         for (Loaded loaded : all.loaded()) {
-            Map<String, Object> schema = loaded.provider().schema();
-            String messageName = Yml.string(schema, "message", "mobius.Game");
-            Descriptors.Descriptor descriptor;
-            try {
-                descriptor = Encoder.descriptorFor(messageName);
-            } catch (Config.ConfigException e) {
-                System.err.println("provider " + loaded.provider().id() + " skipped: " + e.getMessage());
-                failed.add(loaded.provider().id());
-                continue;
-            }
-            Map<String, Object> root = rootNode(schema);
-            Map<String, Object> append = Yml.map(schema, "append");
-
-            for (Provider.Game game : loaded.provider().games()) {
+            Provider provider = loaded.provider();
+            for (Provider.Entry game : provider.entries()) {
                 if (!bizFilter.isEmpty() && !bizFilter.contains(game.biz())) continue;
                 String repository = game.repository();
                 if (repoFilter != null && !repoFilter.equals(repository)) continue;
                 Path repoDir = outDir.resolve(repository);
                 Files.createDirectories(repoDir);
-                JsonElement extracted = new Generator(loaded.provider(), loaded.gameConfigs().get(loaded.provider().gameKey(game))).render(game);
+                Path file = file(repoDir, game);
 
-                com.google.protobuf.DynamicMessage message = Encoder.build(descriptor, root, extracted);
-                if (!append.isEmpty() && !flags.containsKey("fresh") && Files.exists(file(repoDir, game))) {
-                    message = Encoder.append(message, Encoder.decode(descriptor, Files.readAllBytes(file(repoDir, game))), Yml.required(append, "field", "append"), Yml.required(append, "key", "append"), Yml.integer(append, "max", 0));
-                }
+                com.google.protobuf.DynamicMessage rendered = render(provider, game);
+                com.google.protobuf.DynamicMessage message = appendPrevious(rendered, game, file, flags);
                 byte[] serialized = message.toByteArray();
                 byte[] compressed = Encoder.compress(serialized, level);
-                Path file = file(repoDir, game);
                 Files.write(file, compressed);
-
-                String region = loaded.provider().var("region", loaded.provider().instanceId());
-                if (region.isEmpty()) region = "global";
 
                 Map<String, Object> entry = new LinkedHashMap<>();
                 entry.put("id", game.biz());
-                entry.put("name", displayName(extracted, game, loaded.gameConfigs().get(loaded.provider().gameKey(game))));
-                entry.put("game_key", gameKey(game.biz(), region));
-                entry.put("region", region);
-                entry.put("region_name", loaded.provider().var("region_name", region));
-                entry.put("publisher", loaded.provider().publisher());
+                entry.put("name", displayName(rendered, game, loaded.statics().get(game.key())));
+                entry.put("game_key", game.key());
+                entry.put("region", provider.regionId());
+                entry.put("region_name", provider.regionName());
+                entry.put("publisher", provider.name());
                 entry.put("manifest", file.getFileName().toString());
                 entry.put("size", compressed.length);
 
                 List<Map<String, String>> servers = new ArrayList<>();
-                for (Provider.Region r : game.regions()) {
-                    if (r.code().isEmpty()) continue;
+                for (Provider.Server s : game.servers()) {
+                    if (s.code().isEmpty()) continue;
                     Map<String, String> server = new LinkedHashMap<>();
-                    server.put("display_name", r.description().isEmpty() ? r.name() : r.description());
-                    server.put("id", r.code());
+                    server.put("display_name", s.description().isEmpty() ? s.name() : s.description());
+                    server.put("id", s.code());
                     servers.add(server);
                 }
                 if (!servers.isEmpty()) entry.put("servers", servers);
@@ -294,8 +290,7 @@ public final class Main {
     }
 
     private static void writeRepository(Config config, String id, Path outDir, List<Map<String, Object>> entries, boolean merge) throws IOException {
-        Map<String, Object> meta = Yml.map(Yml.map(config.root(), "repositories"), id);
-        if (meta.isEmpty()) throw new Config.ConfigException("mobius.yml declares no repository '" + id + "'");
+        Map<String, Object> meta = config.repository(id);
 
         List<Object> manifests = new ArrayList<>();
         for (Map<String, Object> entry : entries) manifests.add(entry.get("manifest"));
@@ -490,21 +485,18 @@ public final class Main {
         }
     }
 
-    private static String displayName(JsonElement extracted, Provider.Game game, Map<String, Object> gameConfig) {
-        String declared = gameConfig == null ? "" : Yml.string(Yml.map(gameConfig, "static"), "display_name", "");
+    private static String displayName(com.google.protobuf.DynamicMessage rendered, Provider.Entry game, Map<String, Object> statics) {
+        String declared = statics == null ? "" : Yml.string(statics, "display_name", "");
         if (!declared.isEmpty()) return declared;
-        if (extracted.isJsonObject()) {
-            for (String arm : List.of("game_manifest", "runner_manifest")) {
-                JsonElement manifest = extracted.getAsJsonObject().get(arm);
-                if (manifest == null || !manifest.isJsonObject()) continue;
-                JsonElement name = manifest.getAsJsonObject().get("display_name");
-                if (name != null && name.isJsonPrimitive() && !name.getAsString().isEmpty()) {
-                    return name.getAsString();
-                }
-            }
+        JsonObject json = toJson(rendered).getAsJsonObject();
+        for (String arm : List.of("game_manifest", "runner_manifest")) {
+            JsonElement manifest = json.get(arm);
+            if (manifest == null || !manifest.isJsonObject()) continue;
+            JsonElement name = manifest.getAsJsonObject().get("display_name");
+            if (name != null && name.isJsonPrimitive() && !name.getAsString().isEmpty()) return name.getAsString();
         }
-        String region = game.regions().getFirst().name();
-        return region.isEmpty() ? game.biz() : region;
+        String server = game.servers().getFirst().name();
+        return server.isEmpty() ? game.biz() : server;
     }
 
     private static int decode(List<String> bizFilter, Map<String, String> flags) throws IOException {
@@ -551,7 +543,7 @@ public final class Main {
         return 0;
     }
 
-    private static JsonElement toJson(com.google.protobuf.Message message) {
+    public static JsonElement toJson(com.google.protobuf.Message message) {
         JsonObject out = new JsonObject();
         for (Map.Entry<Descriptors.FieldDescriptor, Object> e : message.getAllFields().entrySet()) {
             Descriptors.FieldDescriptor field = e.getKey();
@@ -578,19 +570,8 @@ public final class Main {
         };
     }
 
-    public static Path file(Path outDir, Provider.Game game) {
+    public static Path file(Path outDir, Provider.Entry game) {
         return outDir.resolve(game.biz() + ".ttm");
-    }
-
-    private static String gameKey(String biz, String region) {
-        String suffix = "_" + region;
-        return !region.isEmpty() && biz.endsWith(suffix) ? biz.substring(0, biz.length() - suffix.length()) : biz;
-    }
-
-    public static Map<String, Object> rootNode(Map<String, Object> schema) {
-        Map<String, Object> fields = Yml.map(schema, "fields");
-        if (fields.isEmpty()) throw new Config.ConfigException("schema has no fields: block");
-        return fields;
     }
 
     public static int report(Loadout all, int code) {
@@ -600,10 +581,10 @@ public final class Main {
     }
 
     private static boolean declaresRepository(Map<String, Object> yml, String repository) {
-        String providerLevel = Yml.string(yml, "repository", "games");
+        String providerLevel = Provider.repository(yml);
         if (providerLevel.equals(repository)) return true;
-        for (Object entry : Yml.list(yml, "catalog")) {
-            if (Yml.string(Yml.asMap(entry), "repository", providerLevel).equals(repository)) return true;
+        for (Object game : Yml.map(Yml.map(yml, "catalog"), "entries").values()) {
+            if (game instanceof Map<?, ?> && Yml.string(Yml.asMap(game), "repository", providerLevel).equals(repository)) return true;
         }
         return false;
     }
@@ -617,35 +598,33 @@ public final class Main {
         String save = flags.get("save-responses");
 
         List<String> ids = new ArrayList<>();
-        List<Map<String, Object>> ymls = new ArrayList<>();
-        List<Map<String, Object>> instanceCfgs = new ArrayList<>();
+        List<Config.ProviderFile> ymls = new ArrayList<>();
+        List<String> regionIds = new ArrayList<>();
         List<Path> offlines = new ArrayList<>();
         List<String> skipped = new ArrayList<>();
         boolean matched = false;
 
-        for (Map<String, Object> yml : config.providers()) {
-            String base = String.valueOf(yml.get("id"));
+        for (Config.ProviderFile file : config.providers()) {
+            Map<String, Object> yml = file.yml();
+            Yml.allow(yml, file.file(), Provider.KEYS);
             if (repoFilter != null && !declaresRepository(yml, repoFilter)) continue;
+            boolean providerOn = Yml.bool(yml, "enabled", true);
 
-            List<Object> instances = Yml.list(yml, "instances");
-            if (instances.isEmpty()) instances = List.of(Map.of());
-
-            for (Object entry : instances) {
-                Map<String, Object> instance = Yml.asMap(entry);
-                String name = Yml.string(instance, "id", "");
-                String id = name.isEmpty() ? base : base + "/" + name;
-                if (only != null && !only.equals(id) && !only.equals(base)) continue;
+            for (Map.Entry<String, Object> region : Provider.regions(file).entrySet()) {
+                String name = region.getKey();
+                String id = file.name() + "/" + name;
+                if (only != null && !only.equals(id) && !only.equals(file.name())) continue;
                 matched = true;
-                if (!Yml.bool(instance, "enabled", true)) {
+                if (!providerOn || !Yml.bool(Yml.asMap(region.getValue()), "enabled", true)) {
                     System.err.println("provider " + id + " disabled, skipped");
                     skipped.add(id);
                     continue;
                 }
 
                 ids.add(id);
-                ymls.add(yml);
-                instanceCfgs.add(instance);
-                offlines.add(offlineDir == null || name.isEmpty() ? offlineDir : offlineDir.resolve(name));
+                ymls.add(file);
+                regionIds.add(name);
+                offlines.add(offlineDir == null ? null : offlineDir.resolve(name));
             }
         }
 
@@ -654,10 +633,10 @@ public final class Main {
         try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
             List<Future<Loaded>> futures = new ArrayList<>();
             for (int i = 0; i < ids.size(); i++) {
-                Map<String, Object> yml = ymls.get(i);
-                Map<String, Object> instance = instanceCfgs.get(i);
-                Path instanceOffline = offlines.get(i);
-                futures.add(pool.submit(() -> loadOne(config, yml, instance, instanceOffline, save)));
+                Config.ProviderFile yml = ymls.get(i);
+                String region = regionIds.get(i);
+                Path regionOffline = offlines.get(i);
+                futures.add(pool.submit(() -> loadOne(config, yml, region, regionOffline, save)));
             }
             for (int i = 0; i < futures.size(); i++) {
                 try {
@@ -675,7 +654,7 @@ public final class Main {
         List<String> failed = new ArrayList<>();
         for (int i : stragglers) {
             try {
-                results[i] = loadOne(config, ymls.get(i), instanceCfgs.get(i), offlines.get(i), save);
+                results[i] = loadOne(config, ymls.get(i), regionIds.get(i), offlines.get(i), save);
                 System.err.println("provider " + ids.get(i) + " recovered on retry");
             } catch (RuntimeException e) {
                 System.err.println("provider " + ids.get(i) + " failed on retry: " + e.getMessage());
@@ -694,18 +673,16 @@ public final class Main {
         return new Loadout(loaded, failed, skipped);
     }
 
-    private static Loaded loadOne(Config config, Map<String, Object> yml, Map<String, Object> instance, Path offline, String save) {
-        String name = Yml.string(instance, "id", "");
-        Map<String, Object> http = Api.mergeHttp(Api.mergeHttp(config.http(), Yml.map(yml, "http")), Yml.map(instance, "http"));
-        Map<String, Object> auth = Yml.map(instance, "auth").isEmpty() ? Yml.map(yml, "auth") : Yml.map(instance, "auth");
+    private static Loaded loadOne(Config config, Config.ProviderFile file, String regionId, Path offline, String save) {
+        Map<String, Object> yml = file.yml();
+        Map<String, Object> region = Yml.asMap(Provider.regions(file).get(regionId));
+        Map<String, Object> http = Api.mergeHttp(Api.mergeHttp(config.http(), Yml.map(yml, "http")), Yml.map(region, "http"));
+        Map<String, Object> auth = Yml.map(region, "auth").isEmpty() ? Yml.map(yml, "auth") : Yml.map(region, "auth");
 
         Api api = new Api(http, auth, offline);
-        Provider provider = Provider.load(config, yml, api, Yml.map(instance, "vars"), name);
-        Loaded out = new Loaded(provider, provider.gameConfigs(config));
-        if (save != null) {
-            Path path = Path.of(save);
-            api.dumpTo(name.isEmpty() ? path : path.resolve(name));
-        }
+        Provider provider = Provider.load(config, file, regionId, api);
+        Loaded out = new Loaded(provider, provider.statics());
+        if (save != null) api.dumpTo(Path.of(save).resolve(regionId));
         return out;
     }
 
@@ -717,5 +694,5 @@ public final class Main {
         return builder.create();
     }
 
-    public record Loaded(Provider provider, Map<String, Map<String, Object>> gameConfigs) { }
+    public record Loaded(Provider provider, Map<String, Map<String, Object>> statics) { }
 }

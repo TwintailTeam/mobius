@@ -1,0 +1,25 @@
+repository: runners
+vars:
+  api: "https://api.github.com"
+http:
+  headers:
+    Accept: "application/vnd.github+json"
+regions:
+  global:
+    name: Global
+catalog:
+  mode: static
+  biz: "${entry}"
+  entries:
+    proton_example:
+      vars:
+        repo: "example/proton-example"
+        x86_64_asset: ".tar.xz,name!~=arm64"
+        x86_64_checksum: ".sha512sum,name!~=arm64"
+        aarch64_asset: "arm64.tar.xz"
+        aarch64_checksum: "arm64.sha512sum"
+        version_pattern: "(\\d+)-(\\d+)"
+        version_template: "$1.$2-proton-example"
+sources:
+  release:
+    url: "${api}/repos/${repo}/releases/latest"

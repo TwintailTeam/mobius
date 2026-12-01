@@ -1,0 +1,28 @@
+{
+  "status": "ok",
+  "data": {
+    "cdn": "https://cdn.hub.example/starfall/2.1.0/",
+    "sequence": "41",
+    "full_default": true,
+    "scenarios": ["full", "lite"],
+    "files": [
+      { "name": "game.zip", "kind": "game", "size": "1048576", "unpacked_size": "2097152", "md5": "9e107d9d372bb6826bd81d3542a419d6" },
+      { "name": "game.zip.sig", "kind": "game", "size": "512", "md5": "0f0f0f0f" },
+      { "name": "tools.zip", "kind": "extra", "size": "1024", "md5": "aaaa" }
+    ],
+    "patches": [
+      {
+        "from": "2.0.0",
+        "files": [
+          { "name": "2.0.0-2.1.0.patch", "size": "4096", "md5": "e4d909c290d0fb1ca068ffaddf22cbd0" },
+          { "name": "empty.patch", "size": "0", "md5": "" }
+        ]
+      }
+    ],
+    "voices": {
+      "ja-jp": { "file": "voice_ja-jp.zip", "size": "310" },
+      "en-us": { "file": "voice_en-us.zip", "size": "300" },
+      "extras": { "file": "bonus.zip", "size": "1" }
+    }
+  }
+}

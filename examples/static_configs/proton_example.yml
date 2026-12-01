@@ -1,0 +1,17 @@
+display_name: "Proton (Example)"
+aarch64_supported: true
+maintainer:
+  name: "Example Maintainer"
+  source_url: "https://github.com/example/proton-example"
+paths:
+  main_binary: "proton"
+  tool_manifest_file: "toolmanifest.vdf"
+  compatibility_tool_file: "compatibilitytool.vdf"
+  version_file: "version"
+  tracked_files_file: "proton_3.7_tracked_files"
+features:
+  hdr: true
+  wine_wayland: true
+  dxvk_gplasync: true
+feature_blacklist:
+  - PROTON_EXAMPLE_UNSUPPORTED

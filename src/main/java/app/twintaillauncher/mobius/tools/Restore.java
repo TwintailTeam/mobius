@@ -1,8 +1,8 @@
 package app.twintaillauncher.mobius.tools;
 
 import app.twintaillauncher.mobius.config.Config;
-import app.twintaillauncher.mobius.gen.Encoder;
-import app.twintaillauncher.mobius.gen.Json;
+import app.twintaillauncher.mobius.manifest.Encoder;
+import app.twintaillauncher.mobius.manifest.Json;
 import com.google.gson.JsonElement;
 import com.google.protobuf.Descriptors;
 

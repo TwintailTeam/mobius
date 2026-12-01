@@ -1,0 +1,11 @@
+developer:
+  developer_name: "Example Studio"
+  publisher_name: "Example Publishing"
+download:
+  download_mode: GAME_DOWNLOAD_MODE_ARCHIVE
+  patch_mode: GAME_DOWNLOAD_MODE_ARCHIVE
+  repair_mode: GAME_DOWNLOAD_MODE_ARCHIVE
+  preload_mode: GAME_DOWNLOAD_MODE_ARCHIVE
+features:
+  enable_repair: true
+  enable_patch: true

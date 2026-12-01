@@ -2,14 +2,14 @@ package app.twintaillauncher.mobius.tools;
 
 import app.twintaillauncher.mobius.Main;
 import app.twintaillauncher.mobius.config.Config;
-import app.twintaillauncher.mobius.extract.Selector;
+import app.twintaillauncher.mobius.lang.Eval;
 import app.twintaillauncher.mobius.net.Api;
 import com.google.gson.Gson;
 import app.twintaillauncher.mobius.config.Yml;
-import app.twintaillauncher.mobius.gen.Encoder;
-import app.twintaillauncher.mobius.gen.Generator;
-import app.twintaillauncher.mobius.gen.Json;
-import app.twintaillauncher.mobius.gen.Provider;
+import app.twintaillauncher.mobius.manifest.Encoder;
+import app.twintaillauncher.mobius.manifest.Generator;
+import app.twintaillauncher.mobius.manifest.Json;
+import app.twintaillauncher.mobius.net.Provider;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -22,8 +22,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 public final class Port {
     private Port() { }
@@ -42,25 +40,23 @@ public final class Port {
 
         for (Main.Loaded loaded : all.loaded()) {
             Provider provider = loaded.provider();
-            Map<String, Object> schema = provider.schema();
-            Descriptors.Descriptor descriptor;
-            try {
-                descriptor = Encoder.descriptorFor(Yml.string(schema, "message", "mobius.Game"));
-            } catch (Config.ConfigException e) {
-                System.err.println("provider " + provider.id() + " skipped: " + e.getMessage());
-                failed.add(provider.id());
-                continue;
-            }
-            Map<String, Object> root = Main.rootNode(schema);
 
-            for (Provider.Game game : provider.games()) {
+            for (Provider.Entry game : provider.entries()) {
                 if (!bizFilter.isEmpty() && !bizFilter.contains(game.biz())) continue;
                 if (repoFilter != null && !repoFilter.equals(game.repository())) continue;
                 Path repoDir = outDir.resolve(game.repository());
                 Files.createDirectories(repoDir);
+                Descriptors.Descriptor descriptor;
+                try {
+                    descriptor = Main.descriptor(game.repository());
+                } catch (Config.ConfigException e) {
+                    System.err.println("provider " + provider.id() + " skipped: " + e.getMessage());
+                    failed.add(provider.id());
+                    continue;
+                }
 
                 if ("yostar".equals(flags.get("walk"))) {
-                    if (!yostarVersions(provider, game, loaded, descriptor, root, schema, repoDir, level, flags)) {
+                    if (!yostarVersions(provider, game, descriptor, repoDir, level, flags)) {
                         failed.add(game.biz());
                     } else {
                         written++;
@@ -69,7 +65,7 @@ public final class Port {
                 }
 
                 if ("json".equals(flags.get("walk"))) {
-                    if (!jsonHistory(provider, game, loaded, descriptor, root, schema, repoDir, from, level, flags)) {
+                    if (!jsonHistory(provider, game, descriptor, repoDir, from, level, flags)) {
                         failed.add(game.biz());
                     } else {
                         written++;
@@ -78,7 +74,7 @@ public final class Port {
                 }
 
                 if ("sophon".equals(flags.get("walk"))) {
-                    if (!sophonWalk(provider, game, loaded, descriptor, root, schema, repoDir, from, level, flags)) {
+                    if (!sophonWalk(provider, game, descriptor, repoDir, from, level, flags)) {
                         failed.add(game.biz());
                     } else {
                         written++;
@@ -119,17 +115,12 @@ public final class Port {
 
                 JsonArray history = releases(provider, game, pages, wanted);
                 reportGaps(history, game.vars(), game.biz());
-                provider.putSource("release", game.regions().getFirst().id(), history);
+                provider.putSource("release", game.servers().getFirst().id(), history);
 
-                JsonElement extracted = new Generator(provider, loaded.gameConfigs().get(provider.gameKey(game))).render(game);
-                com.google.protobuf.DynamicMessage message = Encoder.build(descriptor, root, extracted);
                 Path file = Main.file(repoDir, game);
-                Map<String, Object> append = Yml.map(schema, "append");
-                if (!append.isEmpty() && !flags.containsKey("fresh") && Files.exists(file)) {
-                    message = Encoder.append(message, Encoder.decode(descriptor, Files.readAllBytes(file)), Yml.required(append, "field", "append"), Yml.required(append, "key", "append"), Yml.integer(append, "max", 0));
-                }
+                com.google.protobuf.DynamicMessage message = Main.appendPrevious(Main.render(provider, game), game, file, flags);
                 message = ordered(descriptor, message);
-        byte[] compressed = Encoder.compress(message.toByteArray(), level);
+                byte[] compressed = Encoder.compress(message.toByteArray(), level);
                 Files.write(file, compressed);
                 written++;
                 System.out.printf("%-18s %2d/%-2d versions ported -> %s (%d bytes)%n", game.biz(), history.size(), wanted.size(), file, compressed.length);
@@ -140,17 +131,17 @@ public final class Port {
         return Main.report(new Main.Loadout(all.loaded(), failed, all.skipped()), written == 0 ? 1 : 0);
     }
 
-    static boolean sophonWalk(Provider provider, Provider.Game game, Main.Loaded loaded, Descriptors.Descriptor descriptor, Map<String, Object> root, Map<String, Object> schema, Path repoDir, Path from, int level, Map<String, String> flags) throws IOException {
-        Map<String, Object> endpoint = Yml.map(Yml.map(provider.yml(), "endpoints"), "sophon_build");
+    static boolean sophonWalk(Provider provider, Provider.Entry game, Descriptors.Descriptor descriptor, Path repoDir, Path from, int level, Map<String, String> flags) throws IOException {
+        Map<String, Object> endpoint = provider.sourceConfig("build_main");
         if (endpoint.isEmpty()) {
-            System.err.println(game.biz() + ": provider " + provider.id() + " has no sophon_build endpoint, skipped");
+            System.err.println(game.biz() + ": provider " + provider.id() + " has no build_main source, skipped");
             return false;
         }
         Map<String, JsonElement> branches = provider.source("branch");
 
         Map<String, Map<String, JsonObject>> byTag = new LinkedHashMap<>();
         String currentTag = "";
-        for (Provider.Region region : game.regions()) {
+        for (Provider.Server region : game.servers()) {
             JsonElement branch = branches.get(region.id());
             if (branch == null || !branch.isJsonObject()) continue;
             JsonElement main = branch.getAsJsonObject().get("main");
@@ -195,8 +186,7 @@ public final class Port {
         String assumeScenario = flags.getOrDefault("assume-scenario", "");
         String scenarioFrom = flags.getOrDefault("scenario-from", "");
 
-        JsonElement extracted = new Generator(provider, loaded.gameConfigs().get(provider.gameKey(game))).render(game);
-        com.google.protobuf.DynamicMessage message = Encoder.build(descriptor, root, extracted);
+        com.google.protobuf.DynamicMessage message = Main.render(provider, game);
 
         Descriptors.FieldDescriptor manifestField = descriptor.findFieldByName("game_manifest");
         if (manifestField == null || !message.hasField(manifestField)) {
@@ -208,7 +198,7 @@ public final class Port {
         com.google.protobuf.DynamicMessage.Builder manifestBuilder = current.toBuilder();
         int walked = 0;
         int backfilled = 0;
-        boolean single = game.regions().size() == 1;
+        boolean single = game.servers().size() == 1;
         for (Map.Entry<String, Map<String, JsonObject>> entry : byTag.entrySet()) {
             if (entry.getKey().equals(currentTag)) continue;
             JsonObject old = oldByVersion.get(entry.getKey());
@@ -226,10 +216,7 @@ public final class Port {
         }
         message = message.toBuilder().setField(manifestField, manifestBuilder.build()).build();
         Path file = Main.file(repoDir, game);
-        Map<String, Object> append = Yml.map(schema, "append");
-        if (!append.isEmpty() && !flags.containsKey("fresh") && Files.exists(file)) {
-            message = Encoder.append(message, Encoder.decode(descriptor, Files.readAllBytes(file)), Yml.required(append, "field", "append"), Yml.required(append, "key", "append"), Yml.integer(append, "max", 0));
-        }
+        message = Main.appendPrevious(message, game, file, flags);
         message = ordered(descriptor, message);
         byte[] compressed = Encoder.compress(message.toByteArray(), level);
         Files.write(file, compressed);
@@ -333,7 +320,7 @@ public final class Port {
         return out;
     }
 
-    static boolean jsonHistory(Provider provider, Provider.Game game, Main.Loaded loaded, Descriptors.Descriptor descriptor, Map<String, Object> root, Map<String, Object> schema, Path repoDir, Path from, int level, Map<String, String> flags) throws IOException {
+    static boolean jsonHistory(Provider provider, Provider.Entry game, Descriptors.Descriptor descriptor, Path repoDir, Path from, int level, Map<String, String> flags) throws IOException {
         String name = flags.getOrDefault("from-name", game.biz());
         Map<String, JsonObject> oldByVersion = Dumps.sophonEraHistory(from.resolve(name + ".json"), game.biz());
         if (oldByVersion.isEmpty()) {
@@ -341,8 +328,7 @@ public final class Port {
             return false;
         }
 
-        JsonElement extracted = new Generator(provider, loaded.gameConfigs().get(provider.gameKey(game))).render(game);
-        com.google.protobuf.DynamicMessage message = Encoder.build(descriptor, root, extracted);
+        com.google.protobuf.DynamicMessage message = Main.render(provider, game);
         Descriptors.FieldDescriptor manifestField = descriptor.findFieldByName("game_manifest");
         if (manifestField == null || !message.hasField(manifestField)) {
             System.err.println(game.biz() + ": rendered manifest has no game_manifest, nothing ported");
@@ -350,7 +336,7 @@ public final class Port {
         }
         com.google.protobuf.DynamicMessage current = (com.google.protobuf.DynamicMessage) message.getField(manifestField);
         Descriptors.FieldDescriptor listField = current.getDescriptorForType().findFieldByName("version_list");
-        String currentVersion = Json.text(extracted.getAsJsonObject().getAsJsonObject("game_manifest"), "latest_version");
+        String currentVersion = Json.text(Main.toJson(current).getAsJsonObject(), "latest_version");
         com.google.protobuf.DynamicMessage.Builder manifestBuilder = current.toBuilder();
 
         int ported = 0;
@@ -367,10 +353,7 @@ public final class Port {
         message = message.toBuilder().setField(manifestField, manifestBuilder.build()).build();
 
         Path file = Main.file(repoDir, game);
-        Map<String, Object> append = Yml.map(schema, "append");
-        if (!append.isEmpty() && !flags.containsKey("fresh") && Files.exists(file)) {
-            message = Encoder.append(message, Encoder.decode(descriptor, Files.readAllBytes(file)), Yml.required(append, "field", "append"), Yml.required(append, "key", "append"), Yml.integer(append, "max", 0));
-        }
+        message = Main.appendPrevious(message, game, file, flags);
         message = ordered(descriptor, message);
         if (flags.containsKey("assume-sequence")) message = sequenced(descriptor, message);
         byte[] compressed = Encoder.compress(message.toByteArray(), level);
@@ -424,19 +407,19 @@ public final class Port {
         return out.size() > 1 ? out : null;
     }
 
-    static boolean yostarVersions(Provider provider, Provider.Game game, Main.Loaded loaded, Descriptors.Descriptor descriptor, Map<String, Object> root, Map<String, Object> schema, Path repoDir, int level, Map<String, String> flags) throws IOException {
+    static boolean yostarVersions(Provider provider, Provider.Entry game, Descriptors.Descriptor descriptor, Path repoDir, int level, Map<String, String> flags) throws IOException {
         String wanted = flags.getOrDefault("versions", "");
         if (wanted.isBlank()) {
             System.err.println(game.biz() + ": --walk yostar needs --versions");
             return false;
         }
-        Map<String, Object> config = Yml.map(Yml.map(provider.yml(), "endpoints"), "config_json");
-        Map<String, Object> index = Yml.map(Yml.map(provider.yml(), "endpoints"), "zip_index");
+        Map<String, Object> config = provider.sourceConfig("file_list");
+        Map<String, Object> index = provider.sourceConfig("zip_index");
         if (config.isEmpty() || index.isEmpty()) {
-            System.err.println(game.biz() + ": provider " + provider.id() + " has no config_json and zip_index endpoints");
+            System.err.println(game.biz() + ": provider " + provider.id() + " has no file_list and zip_index sources");
             return false;
         }
-        String region = game.regions().getFirst().id();
+        String region = game.servers().getFirst().id();
         JsonElement source = provider.source("game").get(region);
         JsonElement cdns = provider.source("cdn").get(region);
         if (source == null || !source.isJsonObject()) {
@@ -447,8 +430,7 @@ public final class Port {
         String path = Json.text(source.getAsJsonObject(), "game_latest_file_path");
         String cdn = cdns != null && cdns.isJsonObject() ? Json.text(cdns.getAsJsonObject(), "primary_cdn") : "";
 
-        JsonElement extracted = new Generator(provider, loaded.gameConfigs().get(provider.gameKey(game))).render(game);
-        com.google.protobuf.DynamicMessage message = Encoder.build(descriptor, root, extracted);
+        com.google.protobuf.DynamicMessage message = Main.render(provider, game);
         Descriptors.FieldDescriptor manifestField = descriptor.findFieldByName("game_manifest");
         com.google.protobuf.DynamicMessage current = (com.google.protobuf.DynamicMessage) message.getField(manifestField);
         Descriptors.FieldDescriptor listField = current.getDescriptorForType().findFieldByName("version_list");
@@ -507,10 +489,7 @@ public final class Port {
         }
         message = message.toBuilder().setField(manifestField, manifestBuilder.build()).build();
         Path file = Main.file(repoDir, game);
-        Map<String, Object> append = Yml.map(schema, "append");
-        if (!append.isEmpty() && !flags.containsKey("fresh") && Files.exists(file)) {
-            message = Encoder.append(message, Encoder.decode(descriptor, Files.readAllBytes(file)), Yml.required(append, "field", "append"), Yml.required(append, "key", "append"), Yml.integer(append, "max", 0));
-        }
+        message = Main.appendPrevious(message, game, file, flags);
         message = ordered(descriptor, message);
         byte[] compressed = Encoder.compress(message.toByteArray(), level);
         Files.write(file, compressed);
@@ -649,7 +628,7 @@ public final class Port {
         return total;
     }
 
-    static JsonArray releases(Provider provider, Provider.Game game, int pages, List<String> wanted) {
+    static JsonArray releases(Provider provider, Provider.Entry game, int pages, List<String> wanted) {
         Map<String, String> vars = game.vars();
         List<String> repos = new ArrayList<>();
         repos.add(vars.getOrDefault("repo", ""));
@@ -702,8 +681,8 @@ public final class Port {
 
             for (JsonElement release : releases) {
                 String version = versionOf(release, vars);
-                JsonElement archive = Selector.parse("assets[name~=" + assetNeedle + "]").first(release);
-                JsonElement validation = validationNeedle.isEmpty() ? null : Selector.parse("assets[name~=" + validationNeedle + "]").first(release);
+                JsonElement archive = Eval.first("assets[name~=" + assetNeedle + "]", release);
+                JsonElement validation = validationNeedle.isEmpty() ? null : Eval.first("assets[name~=" + validationNeedle + "]", release);
                 if (archive == null) continue;
                 List<String> gaps = new ArrayList<>();
                 if (hasDigest(archive)) gaps.add("archive_hash");
@@ -722,20 +701,14 @@ public final class Port {
     static String versionOf(JsonElement release, Map<String, String> vars) {
         String needle = vars.getOrDefault("x86_64_asset", "");
         if (needle.isEmpty() || !release.isJsonObject()) return "";
-        JsonElement asset = Selector.parse("assets[name~=" + needle + "]").first(release);
+        JsonElement asset = Eval.first("assets[name~=" + needle + "]", release);
         if (asset == null || !asset.isJsonObject()) return "";
 
         String name = asset.getAsJsonObject().get("name").getAsString();
-        Matcher m = Pattern.compile(vars.getOrDefault("version_pattern", ".*")).matcher(name);
-        if (!m.find()) return "";
-        String out = vars.getOrDefault("version_template", "{0}");
-        for (int i = m.groupCount(); i >= 0; i--) {
-            out = out.replace("{" + i + "}", m.group(i) == null ? "" : m.group(i));
-        }
-        return out;
+        return Generator.extract(vars.getOrDefault("version_pattern", ".*"), vars.getOrDefault("version_template", "$0"), name);
     }
 
-    static void fillIndexHashes(JsonObject version, Provider provider, Provider.Game game, String tag, String dir) {
+    static void fillIndexHashes(JsonObject version, Provider provider, Provider.Entry game, String tag, String dir) {
         JsonObject pkg = version.getAsJsonObject("game_package");
         if (pkg == null) return;
         String agent = Yml.string(Yml.map(provider.yml(), "http"), "user_agent", "mobius/1.0");

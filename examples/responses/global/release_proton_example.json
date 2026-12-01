@@ -1,0 +1,9 @@
+{
+  "tag_name": "proton-example-11-2",
+  "assets": [
+    { "name": "proton-example-11-2.tar.xz", "size": 512000000, "digest": "sha256:aaaa", "browser_download_url": "https://github.com/example/proton-example/releases/download/11-2/proton-example-11-2.tar.xz" },
+    { "name": "proton-example-11-2.sha512sum", "size": 160, "digest": "sha256:bbbb", "browser_download_url": "https://github.com/example/proton-example/releases/download/11-2/proton-example-11-2.sha512sum" },
+    { "name": "proton-example-11-2-arm64.tar.xz", "size": 498000000, "digest": "sha256:cccc", "browser_download_url": "https://github.com/example/proton-example/releases/download/11-2/proton-example-11-2-arm64.tar.xz" },
+    { "name": "proton-example-11-2-arm64.sha512sum", "size": 166, "digest": "sha256:dddd", "browser_download_url": "https://github.com/example/proton-example/releases/download/11-2/proton-example-11-2-arm64.sha512sum" }
+  ]
+}

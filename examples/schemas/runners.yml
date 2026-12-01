@@ -1,0 +1,31 @@
+version: 2
+runner_manifest:
+  id: "@entry.biz"
+  display_name: "@static.display_name"
+  maintainer_info: "@static.maintainer"
+  aarch64_supported: "@static.aarch64_supported"
+  paths: "@static.paths"
+  feature_flags: "@static.features"
+  feature_blacklist: "@static.feature_blacklist"
+  version_list:
+    each: "release"
+    name:
+      from: "assets[name~=${x86_64_asset}].name"
+      extract:
+        regex: "${version_pattern}"
+        as: "${version_template}"
+    x86_64:
+      archive_url: "assets[name~=${x86_64_asset}].browser_download_url"
+      archive_hash: "assets[name~=${x86_64_asset}].digest"
+      archive_size: "assets[name~=${x86_64_asset}].size"
+      validation_file_url: "assets[name~=${x86_64_checksum}].browser_download_url"
+      validation_file_hash: "assets[name~=${x86_64_checksum}].digest"
+      validation_file_size: "assets[name~=${x86_64_checksum}].size"
+    aarch64:
+      when: "assets[name~=${aarch64_asset}] exists"
+      archive_url: "assets[name~=${aarch64_asset}].browser_download_url"
+      archive_hash: "assets[name~=${aarch64_asset}].digest"
+      archive_size: "assets[name~=${aarch64_asset}].size"
+      validation_file_url: "assets[name~=${aarch64_checksum}].browser_download_url"
+      validation_file_hash: "assets[name~=${aarch64_checksum}].digest"
+      validation_file_size: "assets[name~=${aarch64_checksum}].size"

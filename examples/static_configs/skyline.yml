@@ -1,0 +1,36 @@
+display_name: "Skyline"
+description: "A city builder above the clouds."
+assets:
+  game_icon_url: "https://images.example/skyline-icon.png"
+  game_hero_url: "https://images.example/skyline-hero.png"
+  game_background_url: "https://images.example/skyline-background.png"
+developer:
+  developer_name: "Studio Example"
+  publisher_name: "Studio Example"
+download:
+  download_mode: GAME_DOWNLOAD_MODE_ARCHIVE
+  patch_mode: GAME_DOWNLOAD_MODE_ARCHIVE
+  repair_mode: GAME_DOWNLOAD_MODE_ARCHIVE
+  preload_mode: GAME_DOWNLOAD_MODE_ARCHIVE
+paths:
+  main_executable: "Skyline.exe"
+  engine_log_path: "%localappdatalow%/StudioExample/Skyline"
+features:
+  enable_repair: true
+  enable_patch: true
+  enable_suspend_start: true
+suspend_start:
+  launch_target_path: "%game%/Launcher.exe"
+  reparent_process_target_path: "%game%/%gamexepath%"
+  reparent_process_arguments: ["--no-update"]
+keqing_unlock_options: ["60", "120"]
+pre_update_steps:
+  - os_policy: [OS_WINDOWS, OS_LINUX]
+    arch_policy: [ARCH_X86_64]
+    delete_file:
+      file_path: "%game%/cache/shaders.bin"
+regions:
+  jp:
+    display_name: "スカイライン"
+    paths:
+      engine_log_path: "%localappdatalow%/StudioExample/Skyline_JP"

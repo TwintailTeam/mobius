@@ -1,0 +1,9 @@
+{
+  "status": "ok",
+  "data": [
+    { "game_id": "g100", "main": { "tag": "2.1.0", "package": "starfall" } },
+    { "game_id": "g200", "main": { "tag": "0.9.0", "package": "tidebound" } },
+    { "game_id": "g201", "main": { "tag": "0.9.0", "package": "tidebound_asia" } },
+    { "game_id": "g202", "main": { "tag": "0.9.0", "package": "tidebound_eu" } }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "version": "1.3.0",
+  "archive": {
+    "url": "https://cdn.studio.example/skyline/live/win64/skyline-1.3.0.7z",
+    "md5": "md5:5d41402abc4b2a76b9719d911017c592",
+    "size": "734003200",
+    "parts": [
+      { "name": "data.pak", "size": "900000000" },
+      { "name": "Skyline.exe", "size": "52428800" }
+    ]
+  }
+}

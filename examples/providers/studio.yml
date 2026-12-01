@@ -1,0 +1,44 @@
+vars:
+  cdn: "https://cdn.studio.example"
+regions:
+  global:
+    name: Global
+    vars:
+      channel: "live"
+  jp:
+    name: Japan
+    enabled: false
+    vars:
+      channel: "jp-live"
+catalog:
+  mode: static
+  biz: "${entry}_${region}"
+  entries:
+    skyline:
+      vars:
+        slug: "skyline"
+      regions:
+        global:
+          vars:
+            build: "win64"
+        jp:
+          vars:
+            build: "win64-jp"
+    archive:
+      enabled: false
+      vars:
+        slug: "archive"
+sources:
+  latest:
+    url: "${cdn}/${slug}/${channel}/${build}/latest.json"
+    required: true
+  patch:
+    url: "${cdn}/${slug}/${channel}/${build}/patch?from=${from}"
+    entries: [skyline]
+    probe:
+      vary: from
+      from: "latest.version"
+      walk: down
+      attempts: 3
+      stop_after: 1
+      filter: "patch exists"

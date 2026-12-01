@@ -1,0 +1,37 @@
+{
+  "status": "ok",
+  "data": {
+    "games": [
+      {
+        "id": "g100",
+        "code": "starfall_global",
+        "state": "LIVE",
+        "title": "Starfall:  Echoes",
+        "blurb": "Fly between floating islands and chart the storm.",
+        "icon": "https://images.example/starfall.png",
+        "exe": "Starfall",
+        "servers": [
+          { "id": "g100", "package": "", "title": "", "subtitle": "" }
+        ]
+      },
+      {
+        "id": "g200",
+        "code": "tidebound_global",
+        "state": "SOON",
+        "title": "Tidebound",
+        "icon": "https://images.example/tidebound.png",
+        "servers": [
+          { "id": "g201", "package": "tidebound_asia", "title": "Asia", "subtitle": "Asia server", "registry": "Software\\Tidebound\\Asia" },
+          { "id": "g202", "package": "tidebound_eu", "title": "Europe", "subtitle": "Europe server" }
+        ]
+      },
+      {
+        "id": "g300",
+        "code": "oldgame_global",
+        "state": "CLOSED",
+        "title": "Old Game",
+        "servers": []
+      }
+    ]
+  }
+}

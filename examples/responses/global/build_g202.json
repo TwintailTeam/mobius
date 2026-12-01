@@ -1,0 +1,9 @@
+{
+  "status": "ok",
+  "data": {
+    "cdn": "https://cdn.hub.example/tidebound/eu/0.9.0/",
+    "files": [
+      { "name": "tidebound_eu.zip", "kind": "game", "size": "2049", "md5": "33334444" }
+    ]
+  }
+}

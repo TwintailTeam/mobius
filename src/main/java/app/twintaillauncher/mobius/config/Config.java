@@ -2,6 +2,10 @@ package app.twintaillauncher.mobius.config;
 
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
+import org.yaml.snakeyaml.constructor.SafeConstructor;
+import org.yaml.snakeyaml.nodes.MappingNode;
+import org.yaml.snakeyaml.nodes.NodeTuple;
+import org.yaml.snakeyaml.nodes.ScalarNode;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -13,6 +17,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.CodeSource;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -30,9 +35,19 @@ public final class Config {
         this.root = root;
     }
 
+    private static final List<String> ROOT_KEYS = List.of("providers", "http", "repositories");
+    private static final List<String> HTTP_KEYS = List.of("connect_timeout_ms", "request_timeout_ms", "retries", "retry_delay_ms", "user_agent", "headers");
+    private static final List<String> REPOSITORY_KEYS = List.of("message", "append", "output", "group_by", "group", "entry");
+
     public static Config load() {
         Loader loader = locate();
-        return new Config(loader, loader.read("mobius.yml"));
+        Map<String, Object> root = loader.read("mobius.yml");
+        Yml.allow(root, "mobius.yml", ROOT_KEYS);
+        Yml.allow(Yml.map(root, "http"), "mobius.yml http", HTTP_KEYS);
+        for (Map.Entry<String, Object> repo : Yml.map(root, "repositories").entrySet()) {
+            Yml.allow(Yml.asMap(repo.getValue()), "repository " + repo.getKey(), REPOSITORY_KEYS);
+        }
+        return new Config(loader, root);
     }
 
     public static void from(String path) {
@@ -81,12 +96,31 @@ public final class Config {
         }
     }
 
+    private static final class Tracking extends SafeConstructor {
+        private final String file;
+
+        Tracking(LoaderOptions options, String file) {
+            super(options);
+            this.file = file;
+        }
+
+        @Override
+        protected void constructMapping2ndStep(MappingNode node, Map<Object, Object> mapping) {
+            super.constructMapping2ndStep(node, mapping);
+            Map<String, Integer> keys = new HashMap<>();
+            for (NodeTuple tuple : node.getValue()) {
+                if (tuple.getKeyNode() instanceof ScalarNode key) keys.putIfAbsent(key.getValue(), key.getStartMark().getLine() + 1);
+            }
+            Yml.remember(mapping, file, node.getStartMark().getLine() + 1, keys);
+        }
+    }
+
     @SuppressWarnings("unchecked")
     private static Map<String, Object> parse(String what, Reader reader) {
         LoaderOptions options = new LoaderOptions();
         options.setAllowDuplicateKeys(false);
         try {
-            Object parsed = new Yaml(options).load(reader);
+            Object parsed = new Yaml(new Tracking(options, what)).load(reader);
             if (parsed == null) return new LinkedHashMap<>();
             if (!(parsed instanceof Map)) {
                 throw new ConfigException(what + ": expected a yaml mapping at the top level");
@@ -106,23 +140,27 @@ public final class Config {
         return loader.exists(relative);
     }
 
-    public String describe() {
-        return loader.describe();
-    }
-
     public Map<String, Object> root() {
         return root;
     }
 
-    public List<Map<String, Object>> providers() {
-        List<Map<String, Object>> out = new ArrayList<>();
-        for (String rel : Yml.stringList(root, "providers")) {
-            Map<String, Object> provider = read(rel);
-            provider.put("__file", rel);
-            out.add(provider);
+    public record ProviderFile(String name, String file, Map<String, Object> yml) { }
+
+    public List<ProviderFile> providers() {
+        List<ProviderFile> out = new ArrayList<>();
+        for (String name : Yml.stringList(root, "providers")) {
+            String file = "providers/" + name + ".yml";
+            if (!exists(file)) throw new ConfigException(Yml.where(root, "providers") + ": provider '" + name + "' has no " + file);
+            out.add(new ProviderFile(name, file, read(file)));
         }
         if (out.isEmpty()) throw new ConfigException("mobius.yml lists no providers");
         return out;
+    }
+
+    public Map<String, Object> repository(String id) {
+        Map<String, Object> meta = Yml.map(Yml.map(root, "repositories"), id);
+        if (meta.isEmpty()) throw new ConfigException("mobius.yml declares no repository '" + id + "'");
+        return meta;
     }
 
     public Map<String, Object> http() {
@@ -141,7 +179,7 @@ public final class Config {
             Path file = dir.resolve(relative);
             if (!Files.isRegularFile(file)) throw new ConfigException("config file not found: " + file);
             try (Reader r = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
-                return parse(file.toString(), r);
+                return parse(relative, r);
             } catch (IOException e) {
                 throw new ConfigException("cannot read " + file + ": " + e.getMessage(), e);
             }
@@ -164,7 +202,7 @@ public final class Config {
             String path = RESOURCE_ROOT + "/" + relative;
             try (InputStream in = Config.class.getClassLoader().getResourceAsStream(path)) {
                 if (in == null) throw new ConfigException("config resource not found: " + path);
-                return parse(path, new InputStreamReader(in, StandardCharsets.UTF_8));
+                return parse(relative, new InputStreamReader(in, StandardCharsets.UTF_8));
             } catch (IOException e) {
                 throw new ConfigException("cannot read " + path + ": " + e.getMessage(), e);
             }

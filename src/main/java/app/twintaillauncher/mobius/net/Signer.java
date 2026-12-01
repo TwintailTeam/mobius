@@ -24,9 +24,9 @@ public final class Signer {
     }
 
     private static String yostarMd5(Map<String, Object> auth, Map<String, String> vars, String body) {
-        String gameTag = Api.substitute(Yml.required(auth, "game_tag", "auth"), vars);
-        String version = Api.substitute(Yml.required(auth, "version", "auth"), vars);
-        String salt = Api.substitute(Yml.required(auth, "salt", "auth"), vars);
+        String gameTag = app.twintaillauncher.mobius.lang.Vars.expand(Yml.required(auth, "game_tag", "auth"), vars);
+        String version = app.twintaillauncher.mobius.lang.Vars.expand(Yml.required(auth, "version", "auth"), vars);
+        String salt = app.twintaillauncher.mobius.lang.Vars.expand(Yml.required(auth, "salt", "auth"), vars);
         long time = System.currentTimeMillis() / 1000;
 
         String head = "{\"game_tag\":\"" + gameTag + "\",\"time\":" + time + ",\"version\":\"" + version + "\"}";
