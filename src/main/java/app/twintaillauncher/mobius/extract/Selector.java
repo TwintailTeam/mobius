@@ -47,6 +47,8 @@ public final class Selector {
 
     private static Step bracket(String inside, String path) {
         if (inside.equals("*")) return new All();
+        int prefix = inside.indexOf("^=");
+        if (prefix > 0) return new Prefix(inside.substring(0, prefix).trim(), inside.substring(prefix + 2).trim());
         if (inside.contains("~=")) {
             List<String[]> conditions = new ArrayList<>();
             for (String part : inside.split(",")) {
@@ -163,6 +165,18 @@ public final class Selector {
                 if (has == c[2].equals("!")) return false;
             }
             return true;
+        }
+    }
+
+    private record Prefix(String field, String value) implements Step {
+        @Override
+        public void apply(JsonElement in, List<JsonElement> out) {
+            if (value.isEmpty() || !in.isJsonArray()) return;
+            for (JsonElement e : in.getAsJsonArray()) {
+                if (!e.isJsonObject()) continue;
+                JsonElement v = e.getAsJsonObject().get(field);
+                if (v != null && v.isJsonPrimitive() && v.getAsString().startsWith(value)) out.add(e);
+            }
         }
     }
 

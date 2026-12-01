@@ -33,6 +33,7 @@ import java.util.concurrent.Future;
 
 public final class Main {
     static void main(String[] args) {
+        java.security.Security.setProperty("networkaddress.cache.ttl", "0");
         System.exit(run(args));
     }
 

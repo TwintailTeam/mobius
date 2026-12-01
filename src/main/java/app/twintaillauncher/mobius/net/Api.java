@@ -30,6 +30,7 @@ public final class Api {
     private static final Set<Integer> TRANSIENT_STATUSES = Set.of(403, 408, 425, 429);
     private static final long MAX_RETRY_WAIT_MS = 30000;
     private static final int MAX_REASON_CHARS = 300;
+    private static final int CONNECT_ATTEMPTS = 3;
 
     private final HttpClient client;
     private final int retries;
@@ -127,6 +128,7 @@ public final class Api {
 
         HttpRequest request = builder.timeout(requestTimeout).method(method, body.isEmpty() ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8)).build();
         RuntimeException last = null;
+        int connectFailures = 0;
         for (int attempt = 1; attempt <= retries; attempt++) {
             boolean retryable = true;
             long wait = retryDelayMs << (attempt - 1);
@@ -138,7 +140,9 @@ public final class Api {
                 retryable = status / 100 == 5 || TRANSIENT_STATUSES.contains(status);
                 wait = retryAfter(response, wait);
             } catch (HttpConnectTimeoutException e) {
-                throw new ApiException(name + ": " + e.getMessage() + " (" + url + ")", e);
+                last = new ApiException(name + ": " + e.getMessage() + " (" + url + ")", e);
+                if (++connectFailures >= CONNECT_ATTEMPTS) throw last;
+                wait = 0;
             } catch (IOException e) {
                 last = new ApiException(name + ": " + e.getMessage(), e);
             } catch (InterruptedException e) {
