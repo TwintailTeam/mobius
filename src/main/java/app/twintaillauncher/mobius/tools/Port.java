@@ -1,8 +1,12 @@
 package app.twintaillauncher.mobius.tools;
 
-import app.twintaillauncher.mobius.Main;
+import app.twintaillauncher.mobius.manifest.Manifests;
+import app.twintaillauncher.mobius.net.Loader.Loaded;
+import app.twintaillauncher.mobius.net.Loader;
+import app.twintaillauncher.mobius.net.Loader.Loadout;
 import app.twintaillauncher.mobius.config.Config;
 import app.twintaillauncher.mobius.lang.Eval;
+import app.twintaillauncher.mobius.lang.Parser;
 import app.twintaillauncher.mobius.net.Api;
 import com.google.gson.Gson;
 import app.twintaillauncher.mobius.config.Yml;
@@ -24,6 +28,11 @@ import java.util.List;
 import java.util.Map;
 
 public final class Port {
+    private static final String LANGUAGE = "matching_field matches '[a-z]{2}-[a-z]{2}'";
+    private static final String LANGUAGE_OR_MINI = "matching_field matches '(mini-)?[a-z]{2}-[a-z]{2}'";
+    private static final List<String> ALL_ROWS = List.of("game_package.full[*]", "game_package.diff[*]", "game_package.variants[*].game_package.full[*]", "game_package.variants[*].game_package.diff[*]", "audio_package[*].package.full[*]", "audio_package[*].package.diff[*]");
+    private static final List<String> DIFF_ROWS = List.of("game_package.diff[*]", "game_package.variants[*].game_package.diff[*]", "audio_package[*].package.diff[*]");
+
     private Port() { }
 
     public static int run(List<String> bizFilter, Map<String, String> flags) throws IOException {
@@ -33,12 +42,12 @@ public final class Port {
         int level = Integer.parseInt(flags.getOrDefault("level", "19"));
         int pages = Integer.parseInt(flags.getOrDefault("pages", "3"));
 
-        Main.Loadout all = Main.load(flags);
+        Loadout all = Loader.load(flags);
         List<String> failed = new ArrayList<>(all.failed());
         Gson gson = new Gson();
         int written = 0;
 
-        for (Main.Loaded loaded : all.loaded()) {
+        for (Loaded loaded : all.loaded()) {
             Provider provider = loaded.provider();
 
             for (Provider.Entry game : provider.entries()) {
@@ -48,7 +57,7 @@ public final class Port {
                 Files.createDirectories(repoDir);
                 Descriptors.Descriptor descriptor;
                 try {
-                    descriptor = Main.descriptor(game.repository());
+                    descriptor = Manifests.descriptor(game.repository());
                 } catch (Config.ConfigException e) {
                     System.err.println("provider " + provider.id() + " skipped: " + e.getMessage());
                     failed.add(provider.id());
@@ -103,10 +112,7 @@ public final class Port {
                 }
 
                 List<String> wanted = new ArrayList<>();
-                for (JsonElement v : old.getAsJsonArray("versions")) {
-                    if (!v.isJsonObject() || !v.getAsJsonObject().has("version")) continue;
-                    wanted.add(v.getAsJsonObject().get("version").getAsString());
-                }
+                for (JsonElement v : Json.select(old, "versions[*].version")) wanted.add(v.getAsString());
                 if (wanted.isEmpty()) {
                     System.err.println(json + ": 'versions' carries no version strings, skipped");
                     failed.add(game.biz());
@@ -117,8 +123,8 @@ public final class Port {
                 reportGaps(history, game.vars(), game.biz());
                 provider.putSource("release", game.servers().getFirst().id(), history);
 
-                Path file = Main.file(repoDir, game);
-                com.google.protobuf.DynamicMessage message = Main.appendPrevious(Main.render(provider, game), game, file, flags);
+                Path file = Manifests.file(repoDir, game);
+                com.google.protobuf.DynamicMessage message = Manifests.appendPrevious(Manifests.render(provider, game), game, file, flags);
                 message = ordered(descriptor, message);
                 byte[] compressed = Encoder.compress(message.toByteArray(), level);
                 Files.write(file, compressed);
@@ -126,9 +132,9 @@ public final class Port {
                 System.out.printf("%-18s %2d/%-2d versions ported -> %s (%d bytes)%n", game.biz(), history.size(), wanted.size(), file, compressed.length);
             }
         }
-        Main.dumpResponses(all, flags);
+        Loader.dumpResponses(all, flags);
         if (written == 0) System.err.println("nothing ported");
-        return Main.report(new Main.Loadout(all.loaded(), failed, all.skipped()), written == 0 ? 1 : 0);
+        return Loader.report(new Loadout(all.loaded(), failed, all.skipped()), written == 0 ? 1 : 0);
     }
 
     static boolean sophonWalk(Provider provider, Provider.Entry game, Descriptors.Descriptor descriptor, Path repoDir, Path from, int level, Map<String, String> flags) throws IOException {
@@ -142,11 +148,8 @@ public final class Port {
         Map<String, Map<String, JsonObject>> byTag = new LinkedHashMap<>();
         String currentTag = "";
         for (Provider.Server region : game.servers()) {
-            JsonElement branch = branches.get(region.id());
-            if (branch == null || !branch.isJsonObject()) continue;
-            JsonElement main = branch.getAsJsonObject().get("main");
-            if (main == null || !main.isJsonObject()) continue;
-            JsonObject m = main.getAsJsonObject();
+            JsonObject m = Json.object(branches.get(region.id()), "main");
+            if (m == null) continue;
             String tag = Json.text(m, "tag");
             if (tag.isEmpty()) continue;
             if (currentTag.isEmpty()) currentTag = tag;
@@ -170,11 +173,9 @@ public final class Port {
                 } catch (RuntimeException e) {
                     continue;
                 }
-                JsonElement code = body.get("retcode");
-                if (code == null || !code.isJsonPrimitive() || code.getAsInt() != 0) continue;
-                JsonElement data = body.get("data");
-                if (data == null || !data.isJsonObject()) continue;
-                byTag.computeIfAbsent(candidate, k -> new LinkedHashMap<>()).put(region.code(), data.getAsJsonObject());
+                JsonObject data = Json.object(body, "data");
+                if (data == null || !Eval.test("retcode == 0", new Eval.Element(body))) continue;
+                byTag.computeIfAbsent(candidate, k -> new LinkedHashMap<>()).put(region.code(), data);
             }
         }
         if (byTag.isEmpty()) {
@@ -186,7 +187,7 @@ public final class Port {
         String assumeScenario = flags.getOrDefault("assume-scenario", "");
         String scenarioFrom = flags.getOrDefault("scenario-from", "");
 
-        com.google.protobuf.DynamicMessage message = Main.render(provider, game);
+        com.google.protobuf.DynamicMessage message = Manifests.render(provider, game);
 
         Descriptors.FieldDescriptor manifestField = descriptor.findFieldByName("game_manifest");
         if (manifestField == null || !message.hasField(manifestField)) {
@@ -203,7 +204,7 @@ public final class Port {
             if (entry.getKey().equals(currentTag)) continue;
             JsonObject old = oldByVersion.get(entry.getKey());
             JsonObject version = sophonVersion(entry.getKey(), entry.getValue(), old, single);
-            if (!assumeScenario.isEmpty() && atLeast(entry.getKey(), scenarioFrom)) {
+            if (!assumeScenario.isEmpty() && Parser.version(entry.getKey()).atLeast(Parser.version(scenarioFrom))) {
                 stampScenario(version, assumeScenario);
             }
             String password = Dumps.oldArchivePassword(old);
@@ -215,8 +216,8 @@ public final class Port {
             walked++;
         }
         message = message.toBuilder().setField(manifestField, manifestBuilder.build()).build();
-        Path file = Main.file(repoDir, game);
-        message = Main.appendPrevious(message, game, file, flags);
+        Path file = Manifests.file(repoDir, game);
+        message = Manifests.appendPrevious(message, game, file, flags);
         message = ordered(descriptor, message);
         byte[] compressed = Encoder.compress(message.toByteArray(), level);
         Files.write(file, compressed);
@@ -233,7 +234,7 @@ public final class Port {
             for (JsonObject data : perRegion.values()) full.addAll(sophonRows(data, false));
             if (!full.isEmpty()) pkg.add("full", full);
             if (Dumps.sophonEra(old)) {
-                JsonArray diff = Dumps.oldDiffs(old.getAsJsonObject("game"));
+                JsonArray diff = Dumps.oldDiffs(Json.object(old, "game"));
                 if (!diff.isEmpty()) pkg.add("diff", diff);
             }
             if (!pkg.isEmpty()) version.add("game_package", pkg);
@@ -262,28 +263,23 @@ public final class Port {
 
     static JsonArray sophonRows(JsonObject data, boolean audio) {
         JsonArray out = new JsonArray();
-        if (data == null) return out;
-        JsonElement manifests = data.get("manifests");
-        if (manifests == null || !manifests.isJsonArray()) return out;
-        for (JsonElement e : manifests.getAsJsonArray()) {
+        for (JsonElement e : Json.select(data, "manifests[*]")) {
             if (!e.isJsonObject()) continue;
             JsonObject m = e.getAsJsonObject();
-            String field = Json.text(m, "matching_field");
-            boolean locale = field.matches("(mini-)?[a-z]{2}-[a-z]{2}");
-            boolean plain = field.matches("[a-z]{2}-[a-z]{2}");
-            if (audio ? !plain : locale) continue;
-            JsonObject row = new JsonObject();
-            JsonObject md = m.getAsJsonObject("manifest");
-            JsonObject down = m.getAsJsonObject("manifest_download");
-            JsonObject chunk = m.getAsJsonObject("chunk_download");
-            JsonObject sizes = m.has("deduplicated_stats") && m.get("deduplicated_stats").isJsonObject() ? m.getAsJsonObject("deduplicated_stats") : m.getAsJsonObject("stats");
+            Eval.Element scope = new Eval.Element(m);
+            if (audio ? !Eval.test(LANGUAGE, scope) : Eval.test(LANGUAGE_OR_MINI, scope)) continue;
+            JsonObject md = Json.object(m, "manifest");
+            JsonObject down = Json.object(m, "manifest_download");
             if (md == null || down == null) continue;
+            JsonObject sizes = Json.object(m, "deduplicated_stats");
+            if (sizes == null) sizes = Json.object(m, "stats");
+            JsonObject row = new JsonObject();
             row.addProperty("file_url", Json.text(down, "url_prefix") + "/" + Json.text(md, "id"));
             row.addProperty("file_hash", "md5:" + Json.text(md, "checksum"));
             row.addProperty("compressed_size", sizes == null ? "0" : Json.text(sizes, "compressed_size"));
             row.addProperty("decompressed_size", sizes == null ? "0" : Json.text(sizes, "uncompressed_size"));
-            if (chunk != null) row.addProperty("resource_base_url", Json.text(chunk, "url_prefix"));
-            if (audio) row.addProperty("language", field);
+            if (Json.object(m, "chunk_download") != null) row.addProperty("resource_base_url", Json.text(m, "chunk_download.url_prefix"));
+            if (audio) row.addProperty("language", Json.text(m, "matching_field"));
             out.add(row);
         }
         return out;
@@ -293,8 +289,8 @@ public final class Port {
         JsonArray out = new JsonArray();
         JsonArray rows = sophonRows(data, true);
         Map<String, JsonArray> diffs = new LinkedHashMap<>();
-        if (Dumps.sophonEra(old) && old.get("audio") != null && old.get("audio").isJsonObject()) {
-            for (JsonElement e : Dumps.oldDiffs(old.getAsJsonObject("audio"))) {
+        if (Dumps.sophonEra(old) && Json.object(old, "audio") != null) {
+            for (JsonElement e : Dumps.oldDiffs(Json.object(old, "audio"))) {
                 if (!e.isJsonObject()) continue;
                 JsonObject row = e.getAsJsonObject();
                 String lang = Json.text(row, "language");
@@ -328,7 +324,7 @@ public final class Port {
             return false;
         }
 
-        com.google.protobuf.DynamicMessage message = Main.render(provider, game);
+        com.google.protobuf.DynamicMessage message = Manifests.render(provider, game);
         Descriptors.FieldDescriptor manifestField = descriptor.findFieldByName("game_manifest");
         if (manifestField == null || !message.hasField(manifestField)) {
             System.err.println(game.biz() + ": rendered manifest has no game_manifest, nothing ported");
@@ -336,7 +332,7 @@ public final class Port {
         }
         com.google.protobuf.DynamicMessage current = (com.google.protobuf.DynamicMessage) message.getField(manifestField);
         Descriptors.FieldDescriptor listField = current.getDescriptorForType().findFieldByName("version_list");
-        String currentVersion = Json.text(Main.toJson(current).getAsJsonObject(), "latest_version");
+        String currentVersion = Json.text(Json.of(current).getAsJsonObject(), "latest_version");
         com.google.protobuf.DynamicMessage.Builder manifestBuilder = current.toBuilder();
 
         int ported = 0;
@@ -352,8 +348,8 @@ public final class Port {
         }
         message = message.toBuilder().setField(manifestField, manifestBuilder.build()).build();
 
-        Path file = Main.file(repoDir, game);
-        message = Main.appendPrevious(message, game, file, flags);
+        Path file = Manifests.file(repoDir, game);
+        message = Manifests.appendPrevious(message, game, file, flags);
         message = ordered(descriptor, message);
         if (flags.containsKey("assume-sequence")) message = sequenced(descriptor, message);
         byte[] compressed = Encoder.compress(message.toByteArray(), level);
@@ -366,14 +362,14 @@ public final class Port {
         JsonObject out = new JsonObject();
         out.addProperty("version", version);
         JsonObject pkg = new JsonObject();
-        JsonArray full = Dumps.oldFulls(old.getAsJsonObject("game"));
+        JsonArray full = Dumps.oldFulls(Json.object(old, "game"));
         if (!full.isEmpty()) pkg.add("full", full);
-        JsonArray diff = Dumps.oldDiffs(old.getAsJsonObject("game"));
+        JsonArray diff = Dumps.oldDiffs(Json.object(old, "game"));
         if (!diff.isEmpty()) pkg.add("diff", diff);
         if (!pkg.isEmpty()) out.add("game_package", pkg);
 
         JsonArray tracks = new JsonArray();
-        JsonObject audio = old.getAsJsonObject("audio");
+        JsonObject audio = Json.object(old, "audio");
         if (audio != null) {
             Map<String, JsonObject> byLanguage = new LinkedHashMap<>();
             for (String arm : new String[]{"full", "diff"}) {
@@ -426,19 +422,19 @@ public final class Port {
             System.err.println(game.biz() + ": no game source to derive a file path from");
             return false;
         }
-        String latest = Json.text(source.getAsJsonObject(), "game_latest_version");
-        String path = Json.text(source.getAsJsonObject(), "game_latest_file_path");
-        String cdn = cdns != null && cdns.isJsonObject() ? Json.text(cdns.getAsJsonObject(), "primary_cdn") : "";
+        String latest = Json.text(source, "game_latest_version");
+        String path = Json.text(source, "game_latest_file_path");
+        String cdn = Json.text(cdns, "primary_cdn");
 
-        com.google.protobuf.DynamicMessage message = Main.render(provider, game);
+        com.google.protobuf.DynamicMessage message = Manifests.render(provider, game);
         Descriptors.FieldDescriptor manifestField = descriptor.findFieldByName("game_manifest");
         com.google.protobuf.DynamicMessage current = (com.google.protobuf.DynamicMessage) message.getField(manifestField);
         Descriptors.FieldDescriptor listField = current.getDescriptorForType().findFieldByName("version_list");
         com.google.protobuf.DynamicMessage.Builder manifestBuilder = current.toBuilder();
 
         int added = 0;
-        for (String version : wanted.split("[,\\s]+")) {
-            if (version.isBlank() || version.equals(latest)) continue;
+        for (String version : Parser.list(wanted)) {
+            if (version.equals(latest)) continue;
             String candidate = path.replace(latest, version);
             JsonObject answer;
             try {
@@ -447,8 +443,7 @@ public final class Port {
                 System.err.println(game.biz() + " " + version + ": config lookup failed: " + e.getMessage());
                 continue;
             }
-            JsonObject data = answer.getAsJsonObject("data");
-            String url = data == null ? "" : Json.text(data, "url");
+            String url = Json.text(answer, "data.url");
             if (url.isEmpty()) {
                 System.err.println(game.biz() + " " + version + ": the api serves no index for it, skipped");
                 continue;
@@ -461,11 +456,8 @@ public final class Port {
                 continue;
             }
             long total = 0;
-            JsonElement files = listing.get("file");
-            if (files != null && files.isJsonArray()) {
-                for (JsonElement file : files.getAsJsonArray()) {
-                    if (file.isJsonObject()) total += Long.parseLong(Json.text(file.getAsJsonObject(), "size").isEmpty() ? "0" : Json.text(file.getAsJsonObject(), "size"));
-                }
+            for (JsonElement size : Json.select(listing, "file[*].size")) {
+                if (size.isJsonPrimitive() && !size.getAsString().isEmpty()) total += Long.parseLong(size.getAsString());
             }
             JsonObject row = new JsonObject();
             row.addProperty("file_url", url);
@@ -488,8 +480,8 @@ public final class Port {
             return false;
         }
         message = message.toBuilder().setField(manifestField, manifestBuilder.build()).build();
-        Path file = Main.file(repoDir, game);
-        message = Main.appendPrevious(message, game, file, flags);
+        Path file = Manifests.file(repoDir, game);
+        message = Manifests.appendPrevious(message, game, file, flags);
         message = ordered(descriptor, message);
         byte[] compressed = Encoder.compress(message.toByteArray(), level);
         Files.write(file, compressed);
@@ -507,7 +499,7 @@ public final class Port {
 
         List<Object> entries = new ArrayList<>();
         for (int i = 0; i < game.getRepeatedFieldCount(listField); i++) entries.add(game.getRepeatedField(listField, i));
-        entries.sort((left, right) -> Json.compareVersions(String.valueOf(((com.google.protobuf.Message) right).getField(versionField)), String.valueOf(((com.google.protobuf.Message) left).getField(versionField))));
+        entries.sort((left, right) -> Parser.version(String.valueOf(((com.google.protobuf.Message) right).getField(versionField))).compareTo(Parser.version(String.valueOf(((com.google.protobuf.Message) left).getField(versionField)))));
 
         com.google.protobuf.DynamicMessage.Builder builder = game.toBuilder().clearField(listField);
         for (Object entry : entries) builder.addRepeatedField(listField, entry);
@@ -543,88 +535,30 @@ public final class Port {
     }
 
     static void stampScenario(JsonObject version, String scenario) {
-        JsonObject pkg = version.getAsJsonObject("game_package");
-        if (pkg != null) {
-            stampRows(pkg.getAsJsonArray("full"), scenario);
-            stampRows(pkg.getAsJsonArray("diff"), scenario);
-            JsonArray variants = pkg.getAsJsonArray("variants");
-            if (variants != null) {
-                for (JsonElement variant : variants) {
-                    JsonObject inner = variant.getAsJsonObject().getAsJsonObject("game_package");
-                    if (inner == null) continue;
-                    stampRows(inner.getAsJsonArray("full"), scenario);
-                    stampRows(inner.getAsJsonArray("diff"), scenario);
-                }
+        for (String rows : ALL_ROWS) {
+            for (JsonElement row : Json.select(version, rows)) {
+                JsonArray list = new JsonArray();
+                list.add(scenario);
+                row.getAsJsonObject().add("scenarios", list);
             }
-        }
-        JsonArray tracks = version.getAsJsonArray("audio_package");
-        if (tracks == null) return;
-        for (JsonElement track : tracks) {
-            JsonObject inner = track.getAsJsonObject().getAsJsonObject("package");
-            if (inner == null) continue;
-            stampRows(inner.getAsJsonArray("full"), scenario);
-            stampRows(inner.getAsJsonArray("diff"), scenario);
-        }
-    }
-
-    static void stampRows(JsonArray rows, String scenario) {
-        if (rows == null) return;
-        for (JsonElement row : rows) {
-            JsonArray list = new JsonArray();
-            list.add(scenario);
-            row.getAsJsonObject().add("scenarios", list);
         }
     }
 
     static void stampBase(JsonObject version, String base) {
-        JsonObject pkg = version.getAsJsonObject("game_package");
-        if (pkg == null) return;
-        for (String arm : new String[]{"full", "diff"}) {
-            JsonArray rows = pkg.getAsJsonArray(arm);
-            if (rows == null) continue;
-            for (JsonElement row : rows) {
-                JsonObject object = row.getAsJsonObject();
-                if (Json.text(object, "resource_base_url").isEmpty()) object.addProperty("resource_base_url", base);
+        for (String rows : List.of("game_package.full[*]", "game_package.diff[*]")) {
+            for (JsonElement row : Json.select(version, rows)) {
+                if (Json.text(row, "resource_base_url").isEmpty()) row.getAsJsonObject().addProperty("resource_base_url", base);
             }
         }
     }
 
     static void stampPassword(JsonObject version, String password) {
-        JsonObject pkg = version.getAsJsonObject("game_package");
-        if (pkg == null) return;
-        JsonArray diff = pkg.getAsJsonArray("diff");
-        if (diff == null) return;
-        for (JsonElement row : diff) row.getAsJsonObject().addProperty("archive_password", password);
-    }
-
-    static boolean atLeast(String version, String floor) {
-        if (floor.isEmpty()) return true;
-        String[] a = version.split("\\.");
-        String[] b = floor.split("\\.");
-        for (int i = 0; i < Math.max(a.length, b.length); i++) {
-            int left = i < a.length ? Json.parseOrZero(a[i]) : 0;
-            int right = i < b.length ? Json.parseOrZero(b[i]) : 0;
-            if (left != right) return left > right;
-        }
-        return true;
+        for (JsonElement row : Json.select(version, "game_package.diff[*]")) row.getAsJsonObject().addProperty("archive_password", password);
     }
 
     static int diffCount(JsonObject version) {
         int total = 0;
-        JsonObject pkg = version.getAsJsonObject("game_package");
-        if (pkg != null && pkg.has("diff")) total += pkg.getAsJsonArray("diff").size();
-        if (pkg != null && pkg.has("variants")) {
-            for (JsonElement variant : pkg.getAsJsonArray("variants")) {
-                JsonObject inner = variant.getAsJsonObject().getAsJsonObject("game_package");
-                if (inner != null && inner.has("diff")) total += inner.getAsJsonArray("diff").size();
-            }
-        }
-        if (version.has("audio_package")) {
-            for (JsonElement track : version.getAsJsonArray("audio_package")) {
-                JsonObject inner = track.getAsJsonObject().getAsJsonObject("package");
-                if (inner != null && inner.has("diff")) total += inner.getAsJsonArray("diff").size();
-            }
-        }
+        for (String rows : DIFF_ROWS) total += Json.select(version, rows).size();
         return total;
     }
 
@@ -632,9 +566,7 @@ public final class Port {
         Map<String, String> vars = game.vars();
         List<String> repos = new ArrayList<>();
         repos.add(vars.getOrDefault("repo", ""));
-        for (String extra : vars.getOrDefault("legacy_repos", "").split("[,\\s]+")) {
-            if (!extra.isBlank()) repos.add(extra.trim());
-        }
+        repos.addAll(Parser.list(vars.getOrDefault("legacy_repos", "")));
 
         List<String> outstanding = new ArrayList<>();
         for (String want : wanted) outstanding.add(want.toLowerCase());
@@ -694,8 +626,7 @@ public final class Port {
     }
 
     static boolean hasDigest(JsonElement asset) {
-        JsonElement digest = asset.getAsJsonObject().get("digest");
-        return digest == null || digest.isJsonNull() || digest.getAsString().isEmpty();
+        return Json.text(asset, "digest").isEmpty();
     }
 
     static String versionOf(JsonElement release, Map<String, String> vars) {
@@ -704,19 +635,15 @@ public final class Port {
         JsonElement asset = Eval.first("assets[name~=" + needle + "]", release);
         if (asset == null || !asset.isJsonObject()) return "";
 
-        String name = asset.getAsJsonObject().get("name").getAsString();
+        String name = Json.text(asset, "name");
         return Generator.extract(vars.getOrDefault("version_pattern", ".*"), vars.getOrDefault("version_template", "$0"), name);
     }
 
     static void fillIndexHashes(JsonObject version, Provider provider, Provider.Entry game, String tag, String dir) {
-        JsonObject pkg = version.getAsJsonObject("game_package");
-        if (pkg == null) return;
         String agent = Yml.string(Yml.map(provider.yml(), "http"), "user_agent", "mobius/1.0");
         for (String arm : new String[]{"full", "diff"}) {
-            JsonArray rows = pkg.getAsJsonArray(arm);
-            if (rows == null) continue;
             int index = 0;
-            for (JsonElement element : rows) {
+            for (JsonElement element : Json.select(version, "game_package." + arm + "[*]")) {
                 JsonObject row = element.getAsJsonObject();
                 index++;
                 if (!Json.text(row, "file_hash").isEmpty() || Json.text(row, "file_url").isEmpty()) continue;

@@ -2,6 +2,8 @@ package app.twintaillauncher.mobius.manifest;
 
 import app.twintaillauncher.mobius.config.Config;
 import app.twintaillauncher.mobius.config.Yml;
+import app.twintaillauncher.mobius.lang.Expr;
+import app.twintaillauncher.mobius.lang.Parser;
 import com.google.protobuf.Descriptors;
 
 import java.util.ArrayList;
@@ -10,7 +12,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public final class Schema {
@@ -19,7 +20,7 @@ public final class Schema {
     public static final Set<String> VALUE_STARTS = Set.of("from", "const", "join", "sum");
     public static final Set<String> LIST_KEYS = Set.of("each", "expand", "filter", "when", "items");
     private static final Set<String> STATIC_ALWAYS = Set.of("display_name");
-    private static final Pattern STATIC_ROOT = Pattern.compile("@static\\.([A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)*)");
+    private static final Pattern VARIABLE = Pattern.compile("\\$\\{[A-Za-z0-9_]+}");
     private static final Map<Map<String, Object>, Set<String>> STATIC_ROOTS = java.util.Collections.synchronizedMap(new java.util.IdentityHashMap<>());
 
     private Schema() { }
@@ -102,17 +103,54 @@ public final class Schema {
 
     @SuppressWarnings("unchecked")
     private static void collect(Object node, Set<String> roots) {
+        if (!(node instanceof Map<?, ?> map)) return;
+        for (Map.Entry<String, Object> e : ((Map<String, Object>) map).entrySet()) {
+            Object value = e.getValue();
+            switch (e.getKey()) {
+                case "extends", "templates", "const", "else", "map", "replace", "extract" -> { }
+                case "when", "filter" -> {
+                    if (value instanceof List<?> all) for (Object c : all) statics(Parser.condition(neutral(c)), roots);
+                    else if (value != null) statics(Parser.condition(neutral(value)), roots);
+                }
+                case "join" -> statics(Parser.template(neutral(value)), roots);
+                case "items" -> {
+                    if (value instanceof List<?> items) for (Object item : items) collect(item, roots);
+                }
+                default -> {
+                    if (value instanceof String s) statics(Parser.value(neutral(s)), roots);
+                    else collect(value, roots);
+                }
+            }
+        }
+    }
+
+    private static String neutral(Object text) {
+        return VARIABLE.matcher(String.valueOf(text)).replaceAll("v");
+    }
+
+    private static void statics(Object node, Set<String> roots) {
         switch (node) {
-            case String s -> {
-                Matcher m = STATIC_ROOT.matcher(s);
-                while (m.find()) roots.add(m.group(1));
+            case Expr.Alt alt -> alt.options().forEach(o -> statics(o, roots));
+            case Expr.Path path -> {
+                if (path.context() && path.head().equals("static")) {
+                    List<String> names = new ArrayList<>();
+                    for (Expr.Step step : path.steps()) {
+                        if (!(step instanceof Expr.Field field)) break;
+                        names.add(field.name());
+                    }
+                    roots.add(String.join(".", names));
+                }
+                for (Expr.Step step : path.steps()) {
+                    if (step instanceof Expr.Filter filter) filter.tests().forEach(t -> statics(t.value(), roots));
+                }
             }
-            case Map<?, ?> map -> {
-                for (Object v : ((Map<String, Object>) map).values()) collect(v, roots);
-            }
-            case List<?> list -> {
-                for (Object v : list) collect(v, roots);
-            }
+            case Expr.Template template -> template.parts().forEach(p -> statics(p, roots));
+            case Expr.Any any -> any.options().forEach(c -> statics(c, roots));
+            case Expr.Every every -> every.parts().forEach(c -> statics(c, roots));
+            case Expr.Not not -> statics(not.inner(), roots);
+            case Expr.Exists exists -> statics(exists.value(), roots);
+            case Expr.Compare compare -> statics(compare.value(), roots);
+            case Expr.Matches matches -> statics(matches.value(), roots);
             case null, default -> { }
         }
     }
@@ -128,7 +166,7 @@ public final class Schema {
             boolean whole = false;
             boolean inside = false;
             for (String ref : used) {
-                if (ref.equals(path) || path.startsWith(ref + ".")) whole = true;
+                if (ref.isEmpty() || ref.equals(path) || path.startsWith(ref + ".")) whole = true;
                 if (ref.startsWith(path + ".")) inside = true;
             }
             if (whole) continue;

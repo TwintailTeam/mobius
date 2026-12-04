@@ -5,7 +5,6 @@ import app.twintaillauncher.mobius.config.Yml;
 import app.twintaillauncher.mobius.lang.Eval;
 import app.twintaillauncher.mobius.lang.Expr;
 import app.twintaillauncher.mobius.lang.Parser;
-import app.twintaillauncher.mobius.lang.Vars;
 import app.twintaillauncher.mobius.manifest.Schema;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -86,7 +85,7 @@ public final class Provider {
         for (Map.Entry<String, Object> e : Yml.map(region, "vars").entrySet()) provider.vars.put(e.getKey(), String.valueOf(e.getValue()));
         provider.vars.put("region", regionId);
         provider.vars.put("region_name", provider.regionName);
-        provider.vars.putAll(Vars.resolve(provider.vars));
+        provider.vars.putAll(Parser.resolve(provider.vars));
 
         provider.schema = Schema.load(config, "schemas/" + file.name() + ".yml", config.repository(repository(yml)));
         provider.index(false);
@@ -183,10 +182,12 @@ public final class Provider {
     private Map<String, String> bind(Map<String, Object> source, Entry game, Server server) {
         Scope scope = new Scope(game, server);
         Object when = source.get("when");
-        if (when != null && !Eval.test(Vars.expand(String.valueOf(when), game.vars()), scope)) return null;
+        if (when != null && !Eval.test(Parser.expand(String.valueOf(when), game.vars()), scope)) return null;
         Map<String, String> bound = new LinkedHashMap<>(game.vars());
         for (Map.Entry<String, Object> p : Yml.map(source, "params").entrySet()) {
-            String value = Eval.text(Parser.value(Vars.expand(String.valueOf(p.getValue()), game.vars())), scope);
+            String expand = Parser.expand(String.valueOf(p.getValue()), game.vars());
+            assert expand != null;
+            String value = Eval.text(Parser.value(expand), scope);
             if (value.isEmpty()) return null;
             bound.put(p.getKey(), value);
         }
@@ -212,7 +213,9 @@ public final class Provider {
         for (Entry game : entries) {
             if (!only.isEmpty() && !only.contains(game.key())) continue;
             for (Server server : game.servers()) {
-                String start = Eval.text(Parser.value(Vars.expand(from, game.vars())), new Scope(game, server));
+                String expand = Parser.expand(from, game.vars());
+                assert expand != null;
+                String start = Eval.text(Parser.value(expand), new Scope(game, server));
                 if (start.isEmpty()) continue;
                 Map<String, String> fixed = bind(source, game, server);
                 if (fixed == null) continue;
@@ -255,7 +258,7 @@ public final class Provider {
             for (Future<JsonObject> future : futures) {
                 try {
                     answers.add(future.get());
-                } catch (ExecutionException e) {
+                } catch (ExecutionException _) {
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                     break;
@@ -266,7 +269,7 @@ public final class Provider {
     }
 
     public static List<List<String>> candidates(String walk, String version, int attempts, int wrap, int lines, int patch) {
-        int[] n = parseVersion(version);
+        int[] n = Parser.version(version).numbers();
         if (n == null || n.length < 2) return List.of();
 
         List<List<String>> groups = new ArrayList<>();
@@ -305,19 +308,6 @@ public final class Provider {
         return out.isEmpty() ? List.of() : List.of(out);
     }
 
-    private static int[] parseVersion(String version) {
-        String[] parts = version.split("\\.");
-        int[] n = new int[parts.length];
-        for (int i = 0; i < parts.length; i++) {
-            try {
-                n[i] = Integer.parseInt(parts[i].trim());
-            } catch (NumberFormatException e) {
-                return null;
-            }
-        }
-        return n;
-    }
-
     private static String join(int[] n) {
         StringBuilder sb = new StringBuilder();
         for (int j = 0; j < n.length; j++) {
@@ -353,7 +343,7 @@ public final class Provider {
                 if (!Yml.bool(here, "enabled", true)) continue;
             }
             Map<String, String> entryVars = entryVars(key, game, here);
-            String biz = Vars.expand(Yml.string(game, "biz", Yml.string(catalog, "biz", "${entry}_${region}")), entryVars);
+            String biz = Parser.expand(Yml.string(game, "biz", Yml.string(catalog, "biz", "${entry}_${region}")), entryVars);
             entryVars.put("biz", biz);
             String repository = Yml.string(game, "repository", repository(yml));
             entries.add(new Entry(key, biz, key, Yml.string(game, "status", "available"), repository, List.of(new Server(key, "", "", "", Map.of())), entryVars));
@@ -366,7 +356,7 @@ public final class Provider {
         out.put("entry", key);
         for (Map.Entry<String, Object> v : Yml.map(game, "vars").entrySet()) out.put(v.getKey(), String.valueOf(v.getValue()));
         for (Map.Entry<String, Object> v : Yml.map(here, "vars").entrySet()) out.put(v.getKey(), String.valueOf(v.getValue()));
-        return Vars.resolve(out);
+        return Parser.resolve(out);
     }
 
     private void discoverDynamic(Map<String, Object> catalog) {
@@ -437,7 +427,7 @@ public final class Provider {
             Map<String, Object> over = Yml.map(raw, "regions");
             Map<String, Object> merged = over.get(regionId) == null ? base : Yml.merge(base, Yml.asMap(over.get(regionId)));
             Schema.checkStatics(merged, schema);
-            Map<String, Object> expanded = Yml.asMap(Vars.deep(merged, game.vars()));
+            Map<String, Object> expanded = Yml.asMap(Parser.deep(merged, game.vars()));
             statics.put(game.key(), expanded);
             staticJson.put(game.key(), Eval.json(expanded));
         }

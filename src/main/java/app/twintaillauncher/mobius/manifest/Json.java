@@ -1,21 +1,38 @@
 package app.twintaillauncher.mobius.manifest;
 
+import app.twintaillauncher.mobius.lang.Eval;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
+import com.google.protobuf.ByteString;
 import com.google.protobuf.Descriptors;
+import com.google.protobuf.DynamicMessage;
+import com.google.protobuf.Message;
 
+import java.util.Base64;
+import java.util.List;
 import java.util.Map;
 
 public final class Json {
     private Json() { }
 
-    public static String text(JsonObject object, String key) {
-        JsonElement value = object == null ? null : object.get(key);
+    public static String text(JsonElement root, String path) {
+        JsonElement value = root == null ? null : Eval.first(path, root);
         return value == null || !value.isJsonPrimitive() ? "" : value.getAsString();
     }
 
-    public static com.google.protobuf.DynamicMessage message(Descriptors.Descriptor type, JsonObject json) {
-        com.google.protobuf.DynamicMessage.Builder builder = com.google.protobuf.DynamicMessage.newBuilder(type);
+    public static List<JsonElement> select(JsonElement root, String path) {
+        return root == null ? List.of() : Eval.select(path, root);
+    }
+
+    public static JsonObject object(JsonElement root, String path) {
+        JsonElement value = root == null ? null : Eval.first(path, root);
+        return value != null && value.isJsonObject() ? value.getAsJsonObject() : null;
+    }
+
+    public static DynamicMessage message(Descriptors.Descriptor type, JsonObject json) {
+        DynamicMessage.Builder builder = DynamicMessage.newBuilder(type);
         for (Map.Entry<String, JsonElement> entry : json.entrySet()) {
             Descriptors.FieldDescriptor field = type.findFieldByName(entry.getKey());
             if (field == null) continue;
@@ -52,23 +69,30 @@ public final class Json {
         };
     }
 
-    public static int compareVersions(String left, String right) {
-        String[] a = left.split("\\.");
-        String[] b = right.split("\\.");
-        for (int i = 0; i < Math.max(a.length, b.length); i++) {
-            String one = i < a.length ? a[i].trim() : "0";
-            String two = i < b.length ? b[i].trim() : "0";
-            int result = one.matches("\\d+") && two.matches("\\d+") ? Integer.compare(Integer.parseInt(one), Integer.parseInt(two)) : one.compareTo(two);
-            if (result != 0) return result;
+    public static JsonObject of(Message message) {
+        JsonObject out = new JsonObject();
+        for (Map.Entry<Descriptors.FieldDescriptor, Object> e : message.getAllFields().entrySet()) {
+            Descriptors.FieldDescriptor field = e.getKey();
+            if (field.isRepeated()) {
+                JsonArray array = new JsonArray();
+                for (Object item : (List<?>) e.getValue()) array.add(element(field, item));
+                out.add(field.getName(), array);
+            } else {
+                out.add(field.getName(), element(field, e.getValue()));
+            }
         }
-        return 0;
+        return out;
     }
 
-    public static int parseOrZero(String text) {
-        try {
-            return Integer.parseInt(text.trim());
-        } catch (NumberFormatException e) {
-            return 0;
-        }
+    private static JsonElement element(Descriptors.FieldDescriptor field, Object value) {
+        return switch (field.getJavaType()) {
+            case MESSAGE -> of((Message) value);
+            case ENUM -> new JsonPrimitive(((Descriptors.EnumValueDescriptor) value).getName());
+            case LONG -> new JsonPrimitive(String.valueOf(value));
+            case BOOLEAN -> new JsonPrimitive((Boolean) value);
+            case INT, FLOAT, DOUBLE -> new JsonPrimitive((Number) value);
+            case BYTE_STRING -> new JsonPrimitive(Base64.getEncoder().encodeToString(((ByteString) value).toByteArray()));
+            default -> new JsonPrimitive(String.valueOf(value));
+        };
     }
 }

@@ -131,9 +131,9 @@ repositories:
 
 `message`: proto message of every manifest in the repository.
 
-`append`: entries of `field` from the manifest on disk are kept if their `key` is not in the new one. `max: 0` is no limit.
+`append`: entries of `field` from the manifest on disk are kept if their `key` is not in the new one. `field` is a plain dotted path. `max: 0` is no limit.
 
-`output`, `group`, `entry`: layout of `repository.json`. `@name` values are filled in.
+`output`, `group`, `entry`: layout of `repository.json`. A value starting with `@` is an expression over the names below, for example `@servers` or `@servers[0].id`. Anything else is written as is. An expression with no value leaves the key out.
 
 - `output`: `@manifests` `@entries`
 - `group`: `@key` `@name` `@members`

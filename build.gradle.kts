@@ -30,8 +30,8 @@ dependencies {
     implementation("com.google.code.gson:gson:2.14.0")
     implementation("org.yaml:snakeyaml:2.4")
     implementation("com.github.luben:zstd-jni:1.5.7-14")
-    implementation(files("libs/parsinator-jvm-1.0.jar"))
-    implementation("net.shadowmaster435:parsinator-metadata:1.0")
+    implementation(files("libs/parsinator-jvm-2.0.jar"))
+    implementation("net.shadowmaster435:parsinator-metadata:2.0")
 }
 
 sourceSets {

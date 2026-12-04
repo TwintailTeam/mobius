@@ -5,7 +5,6 @@ import app.twintaillauncher.mobius.config.Yml;
 import app.twintaillauncher.mobius.lang.Eval;
 import app.twintaillauncher.mobius.lang.Expr;
 import app.twintaillauncher.mobius.lang.Parser;
-import app.twintaillauncher.mobius.lang.Vars;
 import app.twintaillauncher.mobius.net.Provider;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -106,7 +105,7 @@ public final class Generator {
     private List<Ctx> iterate(Map<String, Object> node, Ctx ctx) {
         List<Ctx> out = new ArrayList<>();
         Expr.Value each = expr(String.valueOf(node.get("each")), ctx);
-        if (each instanceof Expr.Path(String head, boolean context, List<Expr.Step> steps) && context && head.equals("servers") && steps.isEmpty()) {
+        if (each instanceof Expr.Path(var head, var context, var steps) && context && head.equals("servers") && steps.isEmpty()) {
             for (Provider.Server server : ctx.game.servers()) out.add(new Ctx(ctx.game, server.id(), server, null, null, null));
             return out;
         }
@@ -154,11 +153,15 @@ public final class Generator {
             for (Object c : all) if (!when(c, ctx)) return false;
             return true;
         }
-        return Eval.test(Parser.condition(Vars.expand(String.valueOf(condition), ctx.game.vars())), ctx);
+        String expand = Parser.expand(String.valueOf(condition), ctx.game.vars());
+        assert expand != null;
+        return Eval.test(Parser.condition(expand), ctx);
     }
 
     private Expr.Value expr(String text, Ctx ctx) {
-        return Parser.value(Vars.expand(text, ctx.game.vars()));
+        String expand = Parser.expand(text, ctx.game.vars());
+        assert expand != null;
+        return Parser.value(expand);
     }
 
     @SuppressWarnings("unchecked")
@@ -174,7 +177,9 @@ public final class Generator {
             JsonElement c = constant(node.get("const"), ctx);
             found = c.isJsonArray() ? flat(List.of(c)) : List.of(c);
         } else if (node.containsKey("join")) {
-            String joined = Eval.join(Parser.template(Vars.expand(String.valueOf(node.get("join")), ctx.game.vars())), ctx);
+            String join = Parser.expand(String.valueOf(node.get("join")), ctx.game.vars());
+            assert join != null;
+            String joined = Eval.join(Parser.template(join), ctx);
             found = joined == null ? List.of() : List.of(new JsonPrimitive(joined));
         } else if (node.containsKey("sum")) {
             found = sum(flat(Eval.values(expr(String.valueOf(node.get("sum")), ctx), ctx)));
@@ -198,7 +203,7 @@ public final class Generator {
     }
 
     private static JsonElement constant(Object value, Ctx ctx) {
-        return Eval.json(Vars.deep(value, ctx.game.vars()));
+        return Eval.json(Parser.deep(value, ctx.game.vars()));
     }
 
     private JsonElement transform(JsonElement value, Map<String, Object> node, Ctx ctx) {
@@ -207,8 +212,9 @@ public final class Generator {
         boolean changed = false;
         Map<String, Object> replace = Yml.map(node, "replace");
         for (Map.Entry<String, Object> rule : replace.entrySet()) {
-            String regex = Vars.expand(rule.getKey(), ctx.game.vars());
-            String with = Vars.expand(rule.getValue() == null ? "" : String.valueOf(rule.getValue()), ctx.game.vars());
+            String regex = Parser.expand(rule.getKey(), ctx.game.vars());
+            String with = Parser.expand(rule.getValue() == null ? "" : String.valueOf(rule.getValue()), ctx.game.vars());
+            assert regex != null;
             text = Pattern.compile(regex).matcher(text).replaceAll(with);
             changed = true;
         }
@@ -224,7 +230,7 @@ public final class Generator {
             } else {
                 regex = String.valueOf(extract);
             }
-            text = extract(Vars.expand(regex, ctx.game.vars()), as == null ? null : Vars.expand(as, ctx.game.vars()), text);
+            text = extract(Parser.expand(regex, ctx.game.vars()), as == null ? null : Parser.expand(as, ctx.game.vars()), text);
             changed = true;
         }
         JsonElement out = changed ? new JsonPrimitive(text) : value;

@@ -2,6 +2,7 @@ package app.twintaillauncher.mobius.net;
 
 import app.twintaillauncher.mobius.config.Config;
 import app.twintaillauncher.mobius.config.Yml;
+import app.twintaillauncher.mobius.lang.Parser;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -24,9 +25,9 @@ public final class Signer {
     }
 
     private static String yostarMd5(Map<String, Object> auth, Map<String, String> vars, String body) {
-        String gameTag = app.twintaillauncher.mobius.lang.Vars.expand(Yml.required(auth, "game_tag", "auth"), vars);
-        String version = app.twintaillauncher.mobius.lang.Vars.expand(Yml.required(auth, "version", "auth"), vars);
-        String salt = app.twintaillauncher.mobius.lang.Vars.expand(Yml.required(auth, "salt", "auth"), vars);
+        String gameTag = Parser.expand(Yml.required(auth, "game_tag", "auth"), vars);
+        String version = Parser.expand(Yml.required(auth, "version", "auth"), vars);
+        String salt = Parser.expand(Yml.required(auth, "salt", "auth"), vars);
         long time = System.currentTimeMillis() / 1000;
 
         String head = "{\"game_tag\":\"" + gameTag + "\",\"time\":" + time + ",\"version\":\"" + version + "\"}";

@@ -2,7 +2,7 @@ package app.twintaillauncher.mobius.net;
 
 import app.twintaillauncher.mobius.config.Yml;
 import app.twintaillauncher.mobius.lang.Eval;
-import app.twintaillauncher.mobius.lang.Vars;
+import app.twintaillauncher.mobius.lang.Parser;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -110,29 +110,31 @@ public final class Api {
 
     public static void check(String name, Map<String, Object> endpoint, Map<String, String> vars) {
         try {
-            Vars.expand(Yml.required(endpoint, "url", "source " + name), vars);
-            Vars.deep(endpoint.get("body"), vars);
-            Vars.deep(endpoint.get("headers"), vars);
+            Parser.expand(Yml.required(endpoint, "url", "source " + name), vars);
+            Parser.deep(endpoint.get("body"), vars);
+            Parser.deep(endpoint.get("headers"), vars);
         } catch (app.twintaillauncher.mobius.config.Config.ConfigException e) {
             throw new app.twintaillauncher.mobius.config.Config.ConfigException(Yml.where(endpoint) + ": source " + name + ": " + e.getMessage(), e);
         }
     }
 
     private String requestText(String name, Map<String, Object> endpoint, Map<String, String> vars) {
-        String url = Vars.expand(Yml.required(endpoint, "url", "source " + name), vars);
+        String url = Parser.expand(Yml.required(endpoint, "url", "source " + name), vars);
         String method = Yml.string(endpoint, "method", "GET").toUpperCase();
         Object rawBody = endpoint.get("body");
         String body = switch (rawBody) {
             case null -> "";
-            case String text -> Vars.expand(text, vars);
-            default -> new com.google.gson.Gson().toJson(Eval.json(Vars.deep(rawBody, vars)));
+            case String text -> Parser.expand(text, vars);
+            default -> new com.google.gson.Gson().toJson(Eval.json(Parser.deep(rawBody, vars)));
         };
 
+        assert url != null;
         HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(url));
         Map<String, String> merged = new LinkedHashMap<>(headers);
         for (Map.Entry<String, Object> e : Yml.map(endpoint, "headers").entrySet()) {
-            merged.put(e.getKey(), Vars.expand(String.valueOf(e.getValue()), vars));
+            merged.put(e.getKey(), Parser.expand(String.valueOf(e.getValue()), vars));
         }
+        assert body != null;
         if (!body.isEmpty()) merged.putIfAbsent("Content-Type", Yml.string(endpoint, "content_type", "application/json"));
         Signer.apply(Yml.map(endpoint, "auth").isEmpty() ? auth : Yml.map(endpoint, "auth"), vars, body, merged);
         merged.forEach(builder::header);

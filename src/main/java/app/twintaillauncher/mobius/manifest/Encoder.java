@@ -2,6 +2,8 @@ package app.twintaillauncher.mobius.manifest;
 
 import app.twintaillauncher.mobius.config.Config;
 import app.twintaillauncher.mobius.config.Yml;
+import app.twintaillauncher.mobius.lang.Expr;
+import app.twintaillauncher.mobius.lang.Parser;
 import com.github.luben.zstd.Zstd;
 import com.google.protobuf.DescriptorProtos;
 import com.google.protobuf.Descriptors;
@@ -12,7 +14,9 @@ import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
@@ -22,8 +26,7 @@ public final class Encoder {
     private static final String DESCRIPTOR_SET = "mobius.desc";
     private static Map<String, Descriptors.Descriptor> messages;
 
-    private Encoder() {
-    }
+    private Encoder() { }
 
     public static synchronized Descriptors.Descriptor descriptorFor(String messageName) {
         if (messages == null) messages = loadDescriptors();
@@ -86,7 +89,20 @@ public final class Encoder {
     public static DynamicMessage append(DynamicMessage fresh, DynamicMessage previous, Map<String, Object> rule) {
         if (rule.isEmpty()) return fresh;
         Yml.allow(rule, "append", java.util.List.of("field", "key", "max"));
-        return appendAt(fresh, previous, Yml.required(rule, "field", "append").split("\\."), 0, Yml.required(rule, "key", "append"), Yml.integer(rule, "max", 0));
+        return appendAt(fresh, previous, fieldPath(Yml.required(rule, "field", "append")), 0, Yml.required(rule, "key", "append"), Yml.integer(rule, "max", 0));
+    }
+
+    private static String[] fieldPath(String field) {
+        if (Parser.value(field) instanceof Expr.Path path && !path.context()) {
+            List<String> names = new ArrayList<>();
+            names.add(path.head());
+            for (Expr.Step step : path.steps()) {
+                if (!(step instanceof Expr.Field f)) throw new Config.ConfigException("append: field must be a plain dotted path, got '" + field + "'");
+                names.add(f.name());
+            }
+            return names.toArray(String[]::new);
+        }
+        throw new Config.ConfigException("append: field must be a plain dotted path, got '" + field + "'");
     }
 
     private static DynamicMessage appendAt(DynamicMessage fresh, DynamicMessage previous, String[] path, int depth, String key, int max) {
