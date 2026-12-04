@@ -1,6 +1,6 @@
 # mobius
 
-Manifest generator for [TwintailLauncher](https://github.com/TwintailTeam/TwintailLauncher).
+Manifest generator for [Twintail Launcher](https://github.com/TwintailTeam/TwintailLauncher).
 Reads game launcher APIs and writes zstd compressed protobuf manifests (`.ttm`) and a `repository.json` index.
 
 <!-- TOC -->
@@ -21,6 +21,7 @@ Requires: `JDK 26`.
 ```
 
 Output in `build/libs/`: `mobius.jar`, `mobius.desc`, `configs/`.
+
 `gradlew clean` deletes `build/libs/`.
 
 ## Usage
@@ -28,13 +29,16 @@ Output in `build/libs/`: `mobius.jar`, `mobius.desc`, `configs/`.
 ```
 java -jar build/libs/mobius.jar help
 java -jar build/libs/mobius.jar games
+java -jar build/libs/mobius.jar extract hk4e_global
 java -jar build/libs/mobius.jar encode --out manifests
 java -jar build/libs/mobius.jar encode hk4e_global --out manifests
 java -jar build/libs/mobius.jar decode --out manifests --json-out dump
 ```
 
-- Biz arguments limit a run to those games. No arguments: everything.
-- `encode` appends to the manifest already on disk.
+- Biz arguments limit a run to those games.
+- `extract` prints manifests as JSON without writing files.
+- `encode` appends to the manifest already on disk. `--fresh` replaces it.
+- `port` imports version history from old JSON manifests, `--from <dir>`.
 - `--configs <dir>`: config tree to use. Default: `configs/` next to the jar.
 - `--save-responses <dir>`: save every API response.
 - `--offline <dir>`: replay saved responses.

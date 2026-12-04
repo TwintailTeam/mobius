@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Rebuilds the descriptor set mobius reads at runtime from the protos in proto/.
 #
-#   tools/regen-protos.sh                        # write build/libs/mobius.desc
-#   tools/regen-protos.sh --out /srv/mobius      # write mobius.desc there
-#   tools/regen-protos.sh --proto /path/to/proto # read protos from there
+#   regen-protos.sh                        # write build/libs/mobius.desc
+#   regen-protos.sh --out /srv/mobius      # write mobius.desc there
+#   regen-protos.sh --proto /path/to/proto # read protos from there
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
