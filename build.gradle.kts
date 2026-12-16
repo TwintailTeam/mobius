@@ -1,7 +1,7 @@
 plugins {
     id("java")
     id("application")
-    kotlin("jvm") version "2.4.20"
+    kotlin("jvm") version "2.5.0"
     id("com.google.protobuf") version "0.9.6"
 }
 
@@ -21,7 +21,7 @@ repositories {
 
 java {
     toolchain {
-        languageVersion = JavaLanguageVersion.of(26)
+        languageVersion = JavaLanguageVersion.of(27)
     }
 }
 
@@ -29,9 +29,9 @@ dependencies {
     implementation("com.google.protobuf:protobuf-java:4.34.2")
     implementation("com.google.code.gson:gson:2.14.0")
     implementation("org.yaml:snakeyaml:2.4")
-    implementation("com.github.luben:zstd-jni:1.5.7-14")
-    implementation(files("libs/parsinator-jvm-2.0.jar"))
-    implementation("net.shadowmaster435:parsinator-metadata:2.0")
+    implementation("com.github.luben:zstd-jni:1.6.0-2")
+    implementation(files("libs/parsinator-jvm-2.2.0.jar"))
+    implementation("net.shadowmaster435:parsinator-metadata:2.2.0")
 }
 
 sourceSets {

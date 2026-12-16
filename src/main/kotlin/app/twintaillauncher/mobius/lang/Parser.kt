@@ -646,7 +646,7 @@ internal class Grammar(private val text: String) {
             } makes { (it as List<*>)[0] }
         }
         return try {
-            val value = parser.parse(text)
+            val value = parser.parse<Any?>(text)
             Result(value, parser.index)
         } catch (_: ParsinatorParseException) {
             null
