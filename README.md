@@ -14,7 +14,7 @@ Reads game launcher APIs and writes zstd compressed protobuf manifests (`.ttm`) 
 
 ## Build
 
-Requires: `JDK 26`.
+Requires: `JDK 27`.
 
 ```
 ./gradlew jar
@@ -66,4 +66,4 @@ Examples: `examples/`, run with `--configs examples --offline examples/responses
 
 ## Contributing
 
-Feel free to open issues and pull requests for fixes and related issues, no promises they will be addressed in timely manner however!
+Feel free to open issues and pull requests for fixes and related issues, they will be addressed in order of priority that maintainers choose!
