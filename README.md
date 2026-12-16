@@ -1,8 +1,5 @@
 # mobius
 
-Manifest generator for [Twintail Launcher](https://github.com/TwintailTeam/TwintailLauncher).
-Reads game launcher APIs and writes zstd compressed protobuf manifests (`.ttm`) and a `repository.json` index.
-
 <!-- TOC -->
 * [mobius](#mobius)
     * [Build](#build)
