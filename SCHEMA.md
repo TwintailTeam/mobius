@@ -377,5 +377,6 @@ regions:
 - Keys are read with `@static`. Every key must be read by the schema.
 - `regions.<id>`: overrides for that region. Maps merge, lists replace.
 - `${var}` uses the entry's variables. `%token%` is left for the launcher.
+- `install_policy` on a step or `suspend_start`: `INSTALL_SOURCE_NATIVE`, `INSTALL_SOURCE_STEAM`. Empty means every install.
 - Unset flags are `false`, unset strings are empty.
 - `display_name` is also the repository entry name.

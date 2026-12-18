@@ -44,6 +44,7 @@ post_install_steps:
   - &write_config
     os_policy: [OS_WINDOWS, OS_LINUX]
     arch_policy: [ARCH_X86_64, ARCH_AARCH64]
+    install_policy: [INSTALL_SOURCE_NATIVE]
     write_file:
       file_path: "%game%/config.ini"
       content: |
@@ -53,6 +54,7 @@ post_install_steps:
         biz=${biz}
   - os_policy: [OS_LINUX]
     arch_policy: [ARCH_X86_64]
+    install_policy: [INSTALL_SOURCE_NATIVE, INSTALL_SOURCE_STEAM]
     registry_add:
       hive: GAME_REGISTRY_HIVE_CURRENT_USER
       key_path: "Software\\Example\\Starfall"

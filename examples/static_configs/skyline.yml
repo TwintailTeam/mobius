@@ -23,10 +23,12 @@ suspend_start:
   launch_target_path: "%game%/Launcher.exe"
   reparent_process_target_path: "%game%/%gamexepath%"
   reparent_process_arguments: ["--no-update"]
+  install_policy: [INSTALL_SOURCE_NATIVE]
 keqing_unlock_options: ["60", "120"]
 pre_update_steps:
   - os_policy: [OS_WINDOWS, OS_LINUX]
     arch_policy: [ARCH_X86_64]
+    install_policy: [INSTALL_SOURCE_NATIVE, INSTALL_SOURCE_STEAM]
     delete_file:
       file_path: "%game%/cache/shaders.bin"
 regions:

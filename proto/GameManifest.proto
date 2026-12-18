@@ -32,6 +32,12 @@ enum Architecture {
   ARCH_AARCH64 = 2;
 }
 
+enum GameInstallSource {
+  INSTALL_SOURCE_UNKNOWN = 0;
+  INSTALL_SOURCE_NATIVE = 1;
+  INSTALL_SOURCE_STEAM = 2;
+}
+
 enum GameXxmiLoaderType {
   GAME_XXMI_LOAD_INVALID = 0;
   GAME_XXMI_LOAD_HOOK = 1;
@@ -154,6 +160,7 @@ message GameSuspendStartInfo {
   string launch_target_path = 1;
   string reparent_process_target_path = 2;
   repeated string reparent_process_arguments = 3;
+  repeated GameInstallSource install_policy = 4;
 }
 
 message GameDiscordInfo {
@@ -278,6 +285,7 @@ message GameDiffPackage {
 message GameActionStepConfig {
   repeated OperatingSystem os_policy = 1;
   repeated Architecture arch_policy = 11;
+  repeated GameInstallSource install_policy = 12;
   oneof step {
     GameExtractArchiveStep extract_archive = 2;
     GameRunBinaryStep run_binary = 3;
