@@ -127,11 +127,14 @@ repositories:
     group_by: game_key
     group: { key: "@key", name: "@name", regions: "@members" }
     entry: { id: "@id", display_name: "@region_name", servers: "@servers" }
+    order: [starfall, skyline]
 ```
 
 `message`: proto message of every manifest in the repository.
 
 `append`: entries of `field` from the manifest on disk are kept if their `key` is not in the new one. `field` is a plain dotted path. `max: 0` is no limit.
+
+`order`: keys in the order `repository.json` lists its entries, written the same way every run. The key is the group `key` with `group_by`, else the entry `id`. `manifests` follows the entries. Entries not listed go last, in their previous order.
 
 `output`, `group`, `entry`: layout of `repository.json`. A value starting with `@` is an expression over the names below, for example `@servers` or `@servers[0].id`. Anything else is written as is. An expression with no value leaves the key out.
 

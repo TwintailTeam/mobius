@@ -49,6 +49,7 @@ object Repository {
             if (existing.isJsonObject && fresh.isJsonObject) fresh = mergeObject(existing.asJsonObject, fresh.asJsonObject)
         }
         if (fresh.isJsonObject) prune(fresh.asJsonObject, outDir, meta)
+        if (fresh.isJsonObject) order(fresh.asJsonObject, meta)
         Files.writeString(file, GsonBuilder().setPrettyPrinting().create().toJson(fresh) + "\n")
         val wroteEntries = counted(fresh, templateField(Yml.map(meta, "output"), "@entries"), rendered.size)
         val wroteManifests = counted(fresh, templateField(Yml.map(meta, "output"), "@manifests"), manifests.size)
@@ -120,6 +121,42 @@ object Repository {
             keptEntries.add(entry)
         }
         document.add(entriesField, keptEntries)
+    }
+
+    private fun order(document: JsonObject, meta: Map<String, Any?>) {
+        val order = Yml.list(meta, "order").map { it.toString() }
+        if (order.isEmpty()) return
+        val output = Yml.map(meta, "output")
+        val group = Yml.map(meta, "group")
+        val idField = templateField(Yml.map(meta, "entry"), "@id") ?: return
+        val keyField = templateField(group, "@key") ?: idField
+        val membersField = templateField(group, "@members")
+        val entriesField = templateField(output, "@entries") ?: return
+        val entries = document.get(entriesField)
+        if (entries == null || !entries.isJsonArray) return
+
+        val sorted = entries.asJsonArray.sortedBy { rank(text(it, keyField)?.let { k -> order.indexOf(k) } ?: -1, order.size) }
+        document.add(entriesField, JsonArray().apply { sorted.forEach { add(it) } })
+
+        val ids = ArrayList<String>()
+        for (entry in sorted) {
+            val members = membersField?.let { if (entry.isJsonObject) entry.asJsonObject.get(it) else null }
+            if (members != null && members.isJsonArray) members.asJsonArray.forEach { m -> text(m, idField)?.let { ids.add(it) } }
+            else text(entry, idField)?.let { ids.add(it) }
+        }
+        val manifestsField = templateField(output, "@manifests") ?: return
+        val manifests = document.get(manifestsField)
+        if (manifests == null || !manifests.isJsonArray) return
+        val sortedManifests = manifests.asJsonArray.sortedBy { rank(if (it.isJsonPrimitive) ids.indexOf(it.asString.removeSuffix(".ttm")) else -1, ids.size) }
+        document.add(manifestsField, JsonArray().apply { sortedManifests.forEach { add(it) } })
+    }
+
+    private fun rank(at: Int, last: Int): Int = if (at < 0) last else at
+
+    private fun text(element: JsonElement, field: String): String? {
+        if (!element.isJsonObject) return null
+        val value = element.asJsonObject.get(field)
+        return if (value != null && value.isJsonPrimitive) value.asString else null
     }
 
     private fun counted(document: JsonElement, field: String?, fallback: Int): Int {

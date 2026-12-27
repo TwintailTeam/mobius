@@ -94,7 +94,7 @@ class Config private constructor(private val loader: Loader, private val root: M
         private const val RESOURCE_ROOT = "configs"
         private val ROOT_KEYS = listOf("providers", "http", "repositories")
         private val HTTP_KEYS = listOf("connect_timeout_ms", "request_timeout_ms", "retries", "retry_delay_ms", "user_agent", "headers")
-        private val REPOSITORY_KEYS = listOf("message", "append", "output", "group_by", "group", "entry")
+        private val REPOSITORY_KEYS = listOf("message", "append", "output", "group_by", "group", "entry", "order")
         private var override: Path? = null
 
         @JvmStatic
