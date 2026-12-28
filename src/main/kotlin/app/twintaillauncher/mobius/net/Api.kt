@@ -20,11 +20,24 @@ import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.nio.file.Files
 import java.nio.file.Path
+import java.security.KeyFactory
+import java.security.KeyPairGenerator
 import java.security.MessageDigest
+import java.security.SecureRandom
+import java.security.spec.ECGenParameterSpec
+import java.security.spec.X509EncodedKeySpec
 import java.time.Duration
+import java.util.Base64
 import java.util.Locale
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.GZIPInputStream
+import javax.crypto.Cipher
+import javax.crypto.KeyAgreement
+import javax.crypto.Mac
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.IvParameterSpec
+import javax.crypto.spec.SecretKeySpec
 
 class Api(httpConfig: Map<String, Any?>, private val auth: Map<String, Any?>, private val offlineDir: Path?) {
     private val retries = maxOf(1, Yml.integer(httpConfig, "retries", 3))
@@ -81,24 +94,50 @@ class Api(httpConfig: Map<String, Any?>, private val auth: Map<String, Any?>, pr
             else -> Gson().toJson(Eval.json(Parser.deep(raw, vars)))
         }
 
-        val builder = HttpRequest.newBuilder(URI.create(url))
-        val merged = LinkedHashMap(headers)
-        for ((key, value) in Yml.map(endpoint, "headers")) merged[key] = Parser.expand(value.toString(), vars)!!
-        if (body.isNotEmpty()) merged.putIfAbsent("Content-Type", Yml.string(endpoint, "content_type", "application/json")!!)
-        sign(Yml.map(endpoint, "auth").ifEmpty { auth }, vars, body, merged)
-        merged.forEach { (k, v) -> builder.header(k, v) }
+        val baseHeaders = LinkedHashMap(headers)
+        for ((key, value) in Yml.map(endpoint, "headers")) baseHeaders[key] = Parser.expand(value.toString(), vars)!!
+        if (body.isNotEmpty()) baseHeaders.putIfAbsent("Content-Type", Yml.string(endpoint, "content_type", "application/json")!!)
+        val activeAuth = Yml.map(endpoint, "auth").ifEmpty { auth }
+        val authType = Yml.string(activeAuth, "type", "")!!
 
-        val publisher = if (body.isEmpty()) HttpRequest.BodyPublishers.noBody() else HttpRequest.BodyPublishers.ofString(body)
-        val request = builder.timeout(requestTimeout).method(method, publisher).build()
+        fun buildRequest(reqBody: String, reqHeaders: Map<String, String>): HttpRequest {
+            val builder = HttpRequest.newBuilder(URI.create(url))
+            reqHeaders.forEach { (k, v) -> builder.header(k, v) }
+            val publisher = if (reqBody.isEmpty()) HttpRequest.BodyPublishers.noBody() else HttpRequest.BodyPublishers.ofString(reqBody)
+            return builder.timeout(requestTimeout).method(method, publisher).build()
+        }
+
+        val staticRequest = if (authType == "elementa_lys") {
+            null
+        } else {
+            val merged = LinkedHashMap(baseHeaders)
+            sign(activeAuth, vars, body, merged)
+            buildRequest(body, merged)
+        }
+
         var last: RuntimeException? = null
         var connectFailures = 0
         for (attempt in 1..retries) {
             var retryable = true
             var wait = retryDelayMs shl (attempt - 1)
             try {
+                val (request, lysKey) = if (staticRequest != null) {
+                    staticRequest to null
+                } else {
+                    val merged = LinkedHashMap(baseHeaders)
+                    val (sealedBody, key) = signElementaLys(activeAuth, vars, body, merged)
+                    buildRequest(sealedBody, merged) to key
+                }
                 val response = client.send(request, HttpResponse.BodyHandlers.ofByteArray())
                 val status = response.statusCode()
-                if (status / 100 == 2) return decode(response.body())
+                if (status / 100 == 2) {
+                    val decoded = decode(response.body())
+                    return when (authType) {
+                        "elementa_lys" -> decryptElementaLys(name, decoded, lysKey!!)
+                        "elementa_manifest" -> decryptElementaManifest(name, decoded, activeAuth, vars)
+                        else -> decoded
+                    }
+                }
                 last = ApiException("$name: http $status from $url${reason(response)}")
                 retryable = status / 100 == 5 || status in TRANSIENT_STATUSES
                 wait = retryAfter(response, wait)
@@ -142,6 +181,7 @@ class Api(httpConfig: Map<String, Any?>, private val auth: Map<String, Any?>, pr
         private const val MAX_REASON_CHARS = 300
         private const val CONNECT_ATTEMPTS = 3
         private val SPACES = Regex("\\s+")
+        private val RANDOM = SecureRandom()
 
         fun mergeHttp(global: Map<String, Any?>, provider: Map<String, Any?>): MutableMap<String, Any?> {
             val merged = LinkedHashMap(global)
@@ -169,7 +209,95 @@ class Api(httpConfig: Map<String, Any?>, private val auth: Map<String, Any?>, pr
             when (type) {
                 "none" -> headers.remove(header)
                 "yostar_md5" -> headers[header] = yostarMd5(auth, vars, body)
+                "elementa_manifest" -> {}
                 else -> throw Config.ConfigException("unknown auth type '$type'")
+            }
+        }
+
+        private fun signElementaLys(auth: Map<String, Any?>, vars: Map<String, String>, body: String, headers: MutableMap<String, String>): Pair<String, ByteArray> {
+            val serverPubB64 = Parser.expand(Yml.required(auth, "server_pubkey", "auth"), vars)!!
+            val signKey = Parser.expand(Yml.required(auth, "sign_key", "auth"), vars)!!
+            val service = Parser.expand(Yml.string(auth, "service", "launch-server")!!, vars)!!
+
+            val kpg = KeyPairGenerator.getInstance("EC")
+            kpg.initialize(ECGenParameterSpec("secp256r1"))
+            val kp = kpg.generateKeyPair()
+            val serverPub = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(Base64.getDecoder().decode(serverPubB64)))
+            val ka = KeyAgreement.getInstance("ECDH")
+            ka.init(kp.private)
+            ka.doPhase(serverPub, true)
+            val aesKey = MessageDigest.getInstance("SHA-256").digest(ka.generateSecret())
+
+            val iv = ByteArray(12).also { RANDOM.nextBytes(it) }
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(aesKey, "AES"), GCMParameterSpec(128, iv))
+            val enc = cipher.doFinal(body.toByteArray(Charsets.UTF_8))
+            val sealed = ByteArray(iv.size + enc.size)
+            System.arraycopy(iv, 0, sealed, 0, iv.size)
+            System.arraycopy(enc, 0, sealed, iv.size, enc.size)
+
+            val ts = (System.currentTimeMillis() / 1000).toString()
+            val nonce = UUID.randomUUID().toString()
+            val bodyHash = hex(MessageDigest.getInstance("SHA-256").digest(sealed))
+            val mac = Mac.getInstance("HmacSHA256")
+            mac.init(SecretKeySpec(signKey.toByteArray(Charsets.US_ASCII), "HmacSHA256"))
+            val sig = hex(mac.doFinal("$service\n$ts\n$nonce\n$bodyHash".toByteArray(Charsets.UTF_8)))
+
+            headers["Lys-Service"] = service
+            headers["Lys-Client-Pub"] = Base64.getEncoder().encodeToString(kp.public.encoded)
+            headers["Lys-Timestamp"] = ts
+            headers["Lys-Nonce"] = nonce
+            headers["Lys-Sign"] = sig
+            headers["lys-request-base64encoded"] = "true"
+            return Base64.getEncoder().encodeToString(sealed) to aesKey
+        }
+
+        private fun parseElementa(name: String, body: String): JsonObject = try {
+            parse(name, body)
+        } catch (e: RuntimeException) {
+            throw e as? ApiException ?: ApiException("$name: invalid elementa response: ${e.message}", e)
+        }
+
+        private fun decryptElementaLys(name: String, body: String, aesKey: ByteArray): String {
+            val outer = parseElementa(name, body)
+            val codeEl = outer.get("code")
+            val code = if (codeEl != null && codeEl.isJsonPrimitive && codeEl.asJsonPrimitive.isNumber) {
+                codeEl.asInt
+            } else {
+                throw ApiException("$name: missing elementa error code")
+            }
+            if (code != 0) throw ApiException("$name: elementa error code $code")
+            val encoded = listOf("ret", "data")
+                .mapNotNull { outer.get(it)?.takeIf { el -> el.isJsonPrimitive && el.asJsonPrimitive.isString }?.asString }
+                .firstOrNull { it.isNotEmpty() }
+                ?: throw ApiException("$name: missing elementa payload")
+            val raw = try {
+                Base64.getDecoder().decode(encoded)
+            } catch (e: IllegalArgumentException) {
+                throw ApiException("$name: invalid elementa payload encoding", e)
+            }
+            if (raw.size < 28) throw ApiException("$name: truncated elementa payload")
+            return try {
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(aesKey, "AES"), GCMParameterSpec(128, raw, 0, 12))
+                String(cipher.doFinal(raw, 12, raw.size - 12), Charsets.UTF_8)
+            } catch (e: Exception) {
+                throw ApiException("$name: failed to decrypt elementa response: ${e.message}", e)
+            }
+        }
+
+        private fun decryptElementaManifest(name: String, body: String, auth: Map<String, Any?>, vars: Map<String, String>): String {
+            val key = Parser.expand(Yml.required(auth, "key", "auth"), vars)!!
+            val iv = Parser.expand(Yml.required(auth, "iv", "auth"), vars)!!
+            val outer = parseElementa(name, body)
+            val encoded = outer.get("encryptData")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString && it.asString.isNotEmpty() }?.asString
+                ?: throw ApiException("$name: missing encryptData")
+            return try {
+                val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
+                cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key.toByteArray(Charsets.US_ASCII), "AES"), IvParameterSpec(iv.toByteArray(Charsets.US_ASCII)))
+                String(cipher.doFinal(Base64.getDecoder().decode(encoded)), Charsets.UTF_8)
+            } catch (e: Exception) {
+                throw ApiException("$name: failed to decrypt elementa manifest: ${e.message}", e)
             }
         }
 
@@ -181,6 +309,8 @@ class Api(httpConfig: Map<String, Any?>, private val auth: Map<String, Any?>, pr
             val head = "{\"game_tag\":\"$gameTag\",\"time\":$time,\"version\":\"$version\"}"
             return "{\"head\":$head,\"sign\":\"${md5(head + body + salt)}\"}"
         }
+
+        private fun hex(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it) }
 
         private fun md5(input: String): String = MessageDigest.getInstance("MD5").digest(input.toByteArray()).joinToString("") { "%02x".format(it) }
 

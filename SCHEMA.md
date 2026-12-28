@@ -161,7 +161,7 @@ Each region is a separate run, `<provider>/<region>`. No `regions` means one reg
 
 `enabled: false` works on: provider, region, catalog entry, catalog entry region, source. Skipped entries stay in `repository.json`.
 
-`auth.type`: `yostar_md5`, `none`.
+`auth.type`: `yostar_md5`, `elementa_lys` (`server_pubkey`, `sign_key`, optional `service`), `elementa_manifest` (`key`, `iv`), `none`.
 
 ### Static catalog
 
